@@ -22,7 +22,7 @@ SummaryAndAudio is a fork of [LiangWei88/xExtension-ArticleSummary](https://gith
 
 ## Configuration
 
-The configuration screen is split into two independent sections.
+The configuration screen is split into two independent sections. The audio section keeps both provider configurations side by side (OpenAI and Runware), and only the one selected at the top is used for playback - switching between them never loses the other configuration.
 
 ### Summaries
 These settings control how article summaries are generated. Pick the provider and configure accordingly.
@@ -102,7 +102,7 @@ This project is licensed under the MIT License. See the [LICENSE](LICENSE) file 
 - Version: 0.1.1 (2024-11-20)
   > **Bug Fix**: Prevented the summary button from affecting the title list display. Previously, the `entry_before_display` hook was causing the summary button to appear in the title list, leading to display issues. Now, the button initially has no text and adds text only when the article is displayed.
 - Version: 0.2.0 (2026-12)
-  > **Separate providers & Runware**: Summary and audio playback are now fully independent. New "Audio playback" section with a separate provider selector: OpenAI TTS or Runware (HeyGen Voice) with a dropdown of public voices and AIR IDs. The old shared `oai_tts_*` keys are kept as fallback for backward compatibility.
+  > **Separate providers & Runware**: Summary and audio playback are now fully independent. New "Audio playback" section with a separate provider selector: OpenAI TTS or Runware (HeyGen Voice) with autocomplete fields for public voices and AIR IDs. Each provider keeps its own key, model and voice, so switching never loses the other configuration. The old shared `oai_tts_*` keys are kept as fallback for backward compatibility.
 
 ---
 For any questions or support, please open an issue on this repository.

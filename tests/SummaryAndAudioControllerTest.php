@@ -54,12 +54,12 @@ echo "SummarizeAction reports missing config as expected\n";
 
 // --- Test 2 : speakAction OpenAI sans clé ---
 FreshRSS_Context::$user_conf = (object) [
-    'oai_url' => 'https://api.example.com',
-    'oai_key' => '',
     'oai_tts_provider' => 'openai',
-    'oai_tts_model' => 'gpt-tts-1',
-    'oai_tts_voice' => 'alloy',
-    'oai_tts_speed' => 1.1,
+    'oai_tts_openai_url' => 'https://api.example.com',
+    'oai_tts_openai_key' => '',
+    'oai_tts_openai_model' => 'gpt-tts-1',
+    'oai_tts_openai_voice' => 'alloy',
+    'oai_tts_openai_speed' => 1.1,
 ];
 
 Minz_Request::$params = ['content' => 'Hello world', 'format' => 'mp3'];
@@ -78,10 +78,10 @@ echo "SpeakAction (OpenAI) reports missing config as expected\n";
 // --- Test 3 : speakAction Runware sans clé ---
 FreshRSS_Context::$user_conf = (object) [
     'oai_tts_provider' => 'runware',
-    'oai_tts_key' => '',
-    'oai_tts_model' => 'heygen:voice@1.0-turbo-free',
-    'oai_tts_voice' => '41f17b4ebd334ac99a91c2aada5f86d7',
-    'oai_tts_language' => 'fr',
+    'oai_tts_runware_key' => '',
+    'oai_tts_runware_model' => 'heygen:voice@1.0-turbo-free',
+    'oai_tts_runware_voice' => '41f17b4ebd334ac99a91c2aada5f86d7',
+    'oai_tts_runware_language' => 'fr',
 ];
 
 Minz_Request::$params = ['content' => 'Hello world', 'format' => 'mp3'];

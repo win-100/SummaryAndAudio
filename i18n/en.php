@@ -59,5 +59,8 @@ return [
     'runware_no_speed_note' => 'HeyGen has no speed parameter; playback is at a fixed rate.',
     'audio_voice_openai_help' => "OpenAI voice identifier (alloy, echo, fable, onyx, nova, shimmer…)",
     'summary_prompt_required' => 'High-level prompt (required)',
-    'summary_prompt_optional' => 'Detailed prompt (optional — enables the + button)',
+    'summary_prompt_optional' => 'Detailed prompt (optional - enables the + button)',
+    'audio_active_note' => 'Only the active provider is used for audio playback. Both configurations are kept separately.',
+    'active_badge' => 'Active',
+    'runware_voice_hint' => 'Type a voice name (Cecily, Bram, Nadine, Simon…) or paste its hex ID (32 characters).',
 ];

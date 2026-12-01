@@ -104,33 +104,26 @@ class SummaryAndAudioExtension extends Minz_Extension
       FreshRSS_Context::$user_conf->oai_prompt_2 = Minz_Request::param('oai_prompt_2', '');
       FreshRSS_Context::$user_conf->oai_provider = Minz_Request::param('oai_provider', '');
 
-      // Section audio
-      $provider = Minz_Request::param('oai_tts_provider', 'openai');
-      FreshRSS_Context::$user_conf->oai_tts_provider = $provider;
-      FreshRSS_Context::$user_conf->oai_tts_language = Minz_Request::param('oai_tts_language', 'fr');
-      FreshRSS_Context::$user_conf->oai_tts_key      = Minz_Request::param('oai_tts_key', '');
+      // Section audio (deux configurations indépendantes)
+      FreshRSS_Context::$user_conf->oai_tts_provider = Minz_Request::param('oai_tts_provider', 'openai');
 
-      if ($provider === 'runware') {
-        $model = Minz_Request::param('oai_tts_model', '');
-        if ($model === '__custom__') {
-          $model = trim((string)Minz_Request::param('oai_tts_model_custom', ''));
-        }
-        $voice = Minz_Request::param('oai_tts_voice', '');
-        if ($voice === '__custom__') {
-          $voice = trim((string)Minz_Request::param('oai_tts_voice_custom', ''));
-        }
-        FreshRSS_Context::$user_conf->oai_tts_model = $model;
-        FreshRSS_Context::$user_conf->oai_tts_voice = $voice;
-      } else {
-        $speed = (float)Minz_Request::param('oai_tts_speed', 1.1);
-        if ($speed < 0.5 || $speed > 4) {
-          $speed = 1.1;
-        }
-        FreshRSS_Context::$user_conf->oai_tts_url   = Minz_Request::param('oai_tts_url', 'https://api.openai.com');
-        FreshRSS_Context::$user_conf->oai_tts_model = Minz_Request::param('oai_tts_model', '');
-        FreshRSS_Context::$user_conf->oai_tts_voice = Minz_Request::param('oai_tts_voice', '');
-        FreshRSS_Context::$user_conf->oai_tts_speed = $speed;
+      // Configuration OpenAI
+      FreshRSS_Context::$user_conf->oai_tts_openai_url   = Minz_Request::param('oai_tts_openai_url', 'https://api.openai.com');
+      FreshRSS_Context::$user_conf->oai_tts_openai_key   = Minz_Request::param('oai_tts_openai_key', '');
+      FreshRSS_Context::$user_conf->oai_tts_openai_model = Minz_Request::param('oai_tts_openai_model', '');
+      FreshRSS_Context::$user_conf->oai_tts_openai_voice = Minz_Request::param('oai_tts_openai_voice', '');
+      $speed = (float)Minz_Request::param('oai_tts_openai_speed', 1.1);
+      if ($speed < 0.5 || $speed > 4) {
+        $speed = 1.1;
       }
+      FreshRSS_Context::$user_conf->oai_tts_openai_speed = $speed;
+
+      // Configuration Runware (les deux champs model/voice passent par des listes complétées ;
+      // on garde la valeur telle quelle)
+      FreshRSS_Context::$user_conf->oai_tts_runware_key    = Minz_Request::param('oai_tts_runware_key', '');
+      FreshRSS_Context::$user_conf->oai_tts_runware_model  = trim((string)Minz_Request::param('oai_tts_runware_model', ''));
+      FreshRSS_Context::$user_conf->oai_tts_runware_voice  = trim((string)Minz_Request::param('oai_tts_runware_voice', ''));
+      FreshRSS_Context::$user_conf->oai_tts_runware_language = Minz_Request::param('oai_tts_runware_language', 'fr');
 
       FreshRSS_Context::$user_conf->save();
     }

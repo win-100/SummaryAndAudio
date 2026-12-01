@@ -60,4 +60,7 @@ return [
     'audio_voice_openai_help' => 'Identifiant d’une voix OpenAI (alloy, echo, fable, onyx, nova, shimmer…)',
     'summary_prompt_required' => 'Prompt haut niveau (requis)',
     'summary_prompt_optional' => 'Prompt détaillé (optionnel — pour le bouton +)',
+    'audio_active_note' => 'Seul le fournisseur actif est utilisé pour la lecture audio. Les deux configurations sont conservées séparément.',
+    'active_badge' => 'Actif',
+    'runware_voice_hint' => 'Tape le nom d’une voix (Cecily, Bram, Nadine, Simon…) ou colle son ID hexadécimal (32 caractères).',
 ];

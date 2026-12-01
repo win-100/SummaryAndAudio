@@ -162,14 +162,19 @@ class FreshExtension_SummaryAndAudio_Controller extends Minz_ActionController
     }
 
     // Par défaut : OpenAI
-    $oai_url = FreshRSS_Context::$user_conf->oai_tts_url
+    $oai_url = FreshRSS_Context::$user_conf->oai_tts_openai_url
+      ?: FreshRSS_Context::$user_conf->oai_tts_url
       ?: FreshRSS_Context::$user_conf->oai_url;
-    $oai_key = FreshRSS_Context::$user_conf->oai_tts_key
+    $oai_key = FreshRSS_Context::$user_conf->oai_tts_openai_key
+      ?: FreshRSS_Context::$user_conf->oai_tts_key
       ?: FreshRSS_Context::$user_conf->oai_key;
-    $tts_model = FreshRSS_Context::$user_conf->oai_tts_model;
-    $voice = FreshRSS_Context::$user_conf->oai_tts_voice
+    $tts_model = FreshRSS_Context::$user_conf->oai_tts_openai_model
+      ?: FreshRSS_Context::$user_conf->oai_tts_model;
+    $voice = FreshRSS_Context::$user_conf->oai_tts_openai_voice
+      ?: FreshRSS_Context::$user_conf->oai_tts_voice
       ?: FreshRSS_Context::$user_conf->oai_voice;
-    $speed = FreshRSS_Context::$user_conf->oai_tts_speed
+    $speed = FreshRSS_Context::$user_conf->oai_tts_openai_speed
+      ?: FreshRSS_Context::$user_conf->oai_tts_speed
       ?: FreshRSS_Context::$user_conf->oai_speed;
     if ($speed === null || !is_numeric($speed)) {
       $speed = 1.1;
@@ -294,13 +299,17 @@ class FreshExtension_SummaryAndAudio_Controller extends Minz_ActionController
     // Trim global pour respecter la limite de 5000 caractères du modèle
     $content = $this->truncateChars($content ?? '', 5000);
 
-    $apiKey = FreshRSS_Context::$user_conf->oai_tts_key
-      ?: FreshRSS_Context::$user_conf->oai_key;
-    $model = FreshRSS_Context::$user_conf->oai_tts_model
+    $apiKey = FreshRSS_Context::$user_conf->oai_tts_runware_key
+      ?: FreshRSS_Context::$user_conf->oai_tts_key;
+    $model = FreshRSS_Context::$user_conf->oai_tts_runware_model
+      ?: FreshRSS_Context::$user_conf->oai_tts_model
       ?: 'heygen:voice@1.0-turbo-free';
-    $voice = FreshRSS_Context::$user_conf->oai_tts_voice
+    $voice = FreshRSS_Context::$user_conf->oai_tts_runware_voice
+      ?: FreshRSS_Context::$user_conf->oai_tts_voice
       ?: '41f17b4ebd334ac99a91c2aada5f86d7'; // Cecily
-    $language = FreshRSS_Context::$user_conf->oai_tts_language ?: 'fr';
+    $language = FreshRSS_Context::$user_conf->oai_tts_runware_language
+      ?: FreshRSS_Context::$user_conf->oai_tts_language
+      ?: 'fr';
 
     if ($this->isEmpty($apiKey) || $this->isEmpty($model) || $this->isEmpty($voice) || $this->isEmpty($content)) {
       header('Content-Type: application/json');

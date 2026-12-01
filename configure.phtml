@@ -5,12 +5,7 @@ function saiVal($key, $default = '') {
     return $value === null ? $default : $value;
 }
 
-$legacy_tts_model = saiVal('oai_tts_model', '');
-$legacy_tts_voice = saiVal('oai_tts_voice', '');
-$legacy_tts_speed = saiVal('oai_tts_speed', '');
-$legacy_voice = FreshRSS_Context::$user_conf->oai_voice ?? '';
-$legacy_speed = FreshRSS_Context::$user_conf->oai_speed ? FreshRSS_Context::$user_conf->oai_speed : 1.1;
-
+// --- Config résumé (inchangée) ---
 $provider  = saiVal('oai_provider', 'openai');
 $url       = saiVal('oai_url', 'https://api.openai.com');
 $key       = saiVal('oai_key', '');
@@ -18,23 +13,27 @@ $model     = saiVal('oai_model', 'gpt-5-nano');
 $prompt    = saiVal('oai_prompt', '');
 $prompt_2  = saiVal('oai_prompt_2', '');
 
+// --- Legacy (ancienne version de l'extension) ---
+$legacy_voice_openai = FreshRSS_Context::$user_conf->oai_voice ?? '';
+$legacy_speed_openai = FreshRSS_Context::$user_conf->oai_speed ? FreshRSS_Context::$user_conf->oai_speed : 1.1;
+$legacy_tts_model    = saiVal('oai_tts_model', '');
+
+// --- Config audio, séparée par fournisseur ---
 $audio_provider = saiVal('oai_tts_provider', 'openai');
-$audio_model    = $legacy_tts_model;
-$audio_voice    = $legacy_tts_voice ?: $legacy_voice;
-$audio_url      = saiVal('oai_tts_url', '') ?: $url;
-$audio_key      = saiVal('oai_tts_key', '') ?: $key;
-$audio_speed    = $legacy_tts_speed !== '' ? $legacy_tts_speed : $legacy_speed;
-$audio_language = saiVal('oai_tts_language', 'fr');
 
-if ($audio_provider !== 'runware' && $audio_model === '') {
-    $audio_model = 'gpt-tts-1';
-}
+// OpenAI : clé/modèle/voix/vitesse/URL propres à OpenAI
+$audio_openai_url    = saiVal('oai_tts_openai_url', '') ?: saiVal('oai_tts_url', '') ?: $url;
+$audio_openai_key    = saiVal('oai_tts_openai_key', '') ?: saiVal('oai_tts_key', '') ?: $key;
+$audio_openai_model  = saiVal('oai_tts_openai_model', '') ?: $legacy_tts_model ?: 'gpt-tts-1';
+$audio_openai_voice  = saiVal('oai_tts_openai_voice', '') ?: $legacy_voice_openai;
+$audio_openai_speed  = saiVal('oai_tts_openai_speed', '') ?: saiVal('oai_tts_speed', '') ?: $legacy_speed_openai;
 
-$knownModels = [
-    'heygen:voice@1.0-turbo-free' => 'runware_default_model',
-    'heygen:voice@1.0-turbo'      => 'runware_model_turbo',
-    'heygen:voice@1.0'            => 'runware_model_full',
-];
+// Runware : clé/modèle/voix/langue propres à Runware
+$audio_runware_key    = saiVal('oai_tts_runware_key', '');
+$audio_runware_model  = saiVal('oai_tts_runware_model', '') ?: 'heygen:voice@1.0-turbo-free';
+$audio_runware_voice  = saiVal('oai_tts_runware_voice', '') ?: '41f17b4ebd334ac99a91c2aada5f86d7'; // Cecily
+$audio_runware_lang   = saiVal('oai_tts_runware_language', 'fr');
+
 $knownVoices = [
     'Bram'     => 'fca00394b42949c2a939acd456e3291f',
     'Cecily'   => '41f17b4ebd334ac99a91c2aada5f86d7',
@@ -78,18 +77,6 @@ $knownLanguages = [
 function saiT($key) {
     return SummaryAndAudioExtension::t($key);
 }
-
-// Sélecteurs Runware : quelle valeur afficher et quelle valeur dans le champ personnalisé
-$audio_model_select = in_array($audio_model, array_keys($knownModels), true) ? $audio_model : '__custom__';
-$audio_model_custom = ($audio_model_select === '__custom__') ? ($audio_model ?: 'heygen:voice@1.0-turbo-free') : '';
-
-$audio_voice_select = in_array($audio_voice, array_values($knownVoices), true) ? $audio_voice : '__custom__';
-if ($audio_voice === '') {
-    $audio_voice_select = $knownVoices['Cecily'];
-    $audio_voice_custom = '';
-} else {
-    $audio_voice_custom = ($audio_voice_select === '__custom__') ? $audio_voice : '';
-}
 ?>
 <style>
 .sai-wrap{max-width:760px;font-family:inherit;padding:0 8px}
@@ -109,6 +96,14 @@ if ($audio_voice === '') {
 .sai-actions button:hover{background:#1f67cf}
 .sai-note{font-size:.88em;color:#2a5a80;background:#eaf3fb;border-left:4px solid #2c7be5;border-radius:6px;padding:9px 12px;margin:4px 0 12px}
 .sai-manual-note{font-size:.8em;color:#666;margin:2px 0 8px;line-height:1.4}
+.sai-provider-block{border:1px solid #e0e0e0;border-radius:8px;padding:14px 16px;margin:0 0 12px;background:#fafafa;transition:border-color .15s,background .15s}
+.sai-provider-block.is-active{border-color:#2c7be5;background:#fbfdff}
+.sai-provider-block legend{font-weight:700;color:#222;padding:0 .5rem;font-size:1em;display:inline-flex;gap:.5rem;align-items:center;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.sai-badge{font-size:.72em;font-weight:700;color:#fff;background:#2c7be5;border-radius:999px;padding:2px 9px;text-transform:uppercase;letter-spacing:.05em}
+.sai-provider-block fieldset{border:none;margin:0;padding:0 0 0 .5rem;min-width:0}
+.sai-provider-block fieldset .sai-row{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.sai-provider-block .sai-field{margin-bottom:12px}
+.sai-provider-block .sai-note{margin-top:4px}
 </style>
 
 <div class="sai-wrap">
@@ -154,87 +149,87 @@ if ($audio_voice === '') {
     <h2><?php echo saiT('audio_section'); ?></h2>
     <p class="sai-intro"><?php echo saiT('audio_section_intro'); ?></p>
 
-    <div class="sai-row">
-      <div class="sai-field">
-        <label for="oai_tts_provider"><?php echo saiT('audio_provider'); ?></label>
-        <select name="oai_tts_provider" id="oai_tts_provider">
-          <option value="openai" <?php echo ($audio_provider === 'openai' ? 'selected' : ''); ?>><?php echo saiT('audio_openai'); ?></option>
-          <option value="runware" <?php echo ($audio_provider === 'runware' ? 'selected' : ''); ?>><?php echo saiT('audio_runware'); ?></option>
-        </select>
-      </div>
-      <div class="sai-field">
-        <label for="oai_tts_language"><?php echo saiT('audio_language'); ?></label>
-        <select name="oai_tts_language" id="oai_tts_language">
-          <?php foreach ($knownLanguages as $lang): ?>
-            <option value="<?php echo $lang[0]; ?>" <?php echo ($audio_language === $lang[0] ? 'selected' : ''); ?>><?php echo $lang[0]; ?> — <?php echo $lang[1]; ?></option>
-          <?php endforeach; ?>
-        </select>
-      </div>
+    <div class="sai-field" style="max-width:420px">
+      <label for="oai_tts_provider"><?php echo saiT('audio_provider'); ?></label>
+      <select name="oai_tts_provider" id="oai_tts_provider">
+        <option value="openai" <?php echo ($audio_provider === 'openai' ? 'selected' : ''); ?>><?php echo saiT('audio_openai'); ?></option>
+        <option value="runware" <?php echo ($audio_provider === 'runware' ? 'selected' : ''); ?>><?php echo saiT('audio_runware'); ?></option>
+      </select>
+      <small><?php echo saiT('audio_active_note'); ?></small>
     </div>
 
     <!-- OpenAI -->
-    <div id="sai-openai-fields"<?php echo $audio_provider !== 'openai' ? ' hidden' : ''; ?>>
+    <fieldset class="sai-provider-block<?php echo $audio_provider === 'openai' ? ' is-active' : ''; ?>" id="sai-openai-fields">
+      <legend><?php echo saiT('audio_openai'); ?><span class="sai-badge"<?php echo $audio_provider === 'openai' ? '' : ' hidden'; ?>><?php echo saiT('active_badge'); ?></span></legend>
       <div class="sai-row">
         <div class="sai-field">
-          <label for="oai_tts_url"><?php echo saiT('audio_url'); ?></label>
-          <input type="text" name="oai_tts_url" id="oai_tts_url" value="<?php echo htmlspecialchars((string)$audio_url); ?>">
+          <label for="oai_tts_openai_url"><?php echo saiT('audio_url'); ?></label>
+          <input type="text" name="oai_tts_openai_url" id="oai_tts_openai_url" value="<?php echo htmlspecialchars((string)$audio_openai_url); ?>">
           <small><?php echo saiT('base_url'); ?></small>
         </div>
         <div class="sai-field">
-          <label for="oai_tts_model_openai"><?php echo saiT('audio_model'); ?></label>
-          <input type="text" name="oai_tts_model" id="oai_tts_model_openai" value="<?php echo htmlspecialchars((string)$audio_model); ?>" placeholder="gpt-tts-1">
+          <label for="oai_tts_openai_model"><?php echo saiT('audio_model'); ?></label>
+          <input type="text" name="oai_tts_openai_model" id="oai_tts_openai_model" value="<?php echo htmlspecialchars((string)$audio_openai_model); ?>" placeholder="gpt-tts-1">
         </div>
       </div>
       <div class="sai-field">
-        <label for="oai_tts_key"><?php echo saiT('audio_key'); ?></label>
-        <input type="password" name="oai_tts_key" id="oai_tts_key" autocomplete="off" value="<?php echo htmlspecialchars((string)$audio_key); ?>">
+        <label for="oai_tts_openai_key"><?php echo saiT('audio_key'); ?></label>
+        <input type="password" name="oai_tts_openai_key" id="oai_tts_openai_key" autocomplete="off" value="<?php echo htmlspecialchars((string)$audio_openai_key); ?>">
       </div>
       <div class="sai-row">
         <div class="sai-field">
-          <label for="oai_tts_voice_openai"><?php echo saiT('audio_voice_label'); ?></label>
-          <input type="text" name="oai_tts_voice" id="oai_tts_voice_openai" value="<?php echo htmlspecialchars((string)$audio_voice); ?>" placeholder="alloy">
+          <label for="oai_tts_openai_voice"><?php echo saiT('audio_voice_label'); ?></label>
+          <input type="text" name="oai_tts_openai_voice" id="oai_tts_openai_voice" value="<?php echo htmlspecialchars((string)$audio_openai_voice); ?>" placeholder="alloy">
           <small><?php echo saiT('audio_voice_openai_help'); ?></small>
         </div>
         <div class="sai-field">
-          <label for="oai_tts_speed"><?php echo saiT('audio_speed'); ?></label>
-          <input type="number" name="oai_tts_speed" id="oai_tts_speed" min="0.5" max="4" step="0.1" value="<?php echo htmlspecialchars((string)$audio_speed); ?>">
+          <label for="oai_tts_openai_speed"><?php echo saiT('audio_speed'); ?></label>
+          <input type="number" name="oai_tts_openai_speed" id="oai_tts_openai_speed" min="0.5" max="4" step="0.1" value="<?php echo htmlspecialchars((string)$audio_openai_speed); ?>">
           <small><?php echo saiT('audio_speed_note'); ?></small>
         </div>
       </div>
-    </div>
+    </fieldset>
 
     <!-- Runware -->
-    <div id="sai-runware-fields"<?php echo $audio_provider !== 'runware' ? ' hidden' : ''; ?>>
+    <fieldset class="sai-provider-block<?php echo $audio_provider === 'runware' ? ' is-active' : ''; ?>" id="sai-runware-fields">
+      <legend><?php echo saiT('audio_runware'); ?><span class="sai-badge"<?php echo $audio_provider === 'runware' ? '' : ' hidden'; ?>><?php echo saiT('active_badge'); ?></span></legend>
       <div class="sai-note"><?php echo saiT('runware_note'); ?></div>
       <div class="sai-row">
         <div class="sai-field">
-          <label for="oai_tts_model_runware"><?php echo saiT('audio_model'); ?></label>
-          <select name="oai_tts_model" id="oai_tts_model_runware">
-            <?php foreach ($knownModels as $air => $labelKey): ?>
-              <option value="<?php echo $air; ?>" <?php echo $audio_model_select === $air ? 'selected' : ''; ?>><?php echo saiT($labelKey); ?></option>
-            <?php endforeach; ?>
-            <option value="__custom__" <?php echo $audio_model_select === '__custom__' ? 'selected' : ''; ?>><?php echo saiT('runware_other_model'); ?></option>
-          </select>
-          <input type="text" id="oai_tts_model_custom" name="oai_tts_model_custom" value="<?php echo htmlspecialchars($audio_model_custom); ?>" placeholder="<?php echo saiT('runware_custom_model_placeholder'); ?>"<?php echo $audio_model_select === '__custom__' ? '' : ' hidden'; ?>>
+          <label for="oai_tts_runware_model"><?php echo saiT('audio_model'); ?></label>
+          <input type="text" name="oai_tts_runware_model" id="oai_tts_runware_model" list="sai-runware-models" value="<?php echo htmlspecialchars((string)$audio_runware_model); ?>" placeholder="<?php echo saiT('runware_custom_model_placeholder'); ?>">
+          <datalist id="sai-runware-models">
+            <option value="heygen:voice@1.0-turbo-free" label="HeyGen Voice 1.0 Turbo Free"></option>
+            <option value="heygen:voice@1.0-turbo" label="HeyGen Voice 1.0 Turbo"></option>
+            <option value="heygen:voice@1.0" label="HeyGen Voice 1.0"></option>
+          </datalist>
         </div>
         <div class="sai-field">
-          <label for="oai_tts_voice_runware"><?php echo saiT('audio_voice_label'); ?></label>
-          <select name="oai_tts_voice" id="oai_tts_voice_runware">
-            <?php foreach ($knownVoices as $name => $id): ?>
-              <option value="<?php echo $id; ?>" <?php echo $audio_voice_select === $id ? 'selected' : ''; ?>><?php echo $name; ?></option>
+          <label for="oai_tts_runware_language"><?php echo saiT('audio_language'); ?></label>
+          <select name="oai_tts_runware_language" id="oai_tts_runware_language">
+            <?php foreach ($knownLanguages as $lang): ?>
+              <option value="<?php echo $lang[0]; ?>" <?php echo ($audio_runware_lang === $lang[0] ? 'selected' : ''); ?>><?php echo $lang[0]; ?> — <?php echo $lang[1]; ?></option>
             <?php endforeach; ?>
-            <option value="__custom__" <?php echo $audio_voice_select === '__custom__' ? 'selected' : ''; ?>><?php echo saiT('runware_other_voice'); ?></option>
           </select>
-          <input type="text" id="oai_tts_voice_custom" name="oai_tts_voice_custom" value="<?php echo htmlspecialchars($audio_voice_custom); ?>" placeholder="<?php echo saiT('runware_custom_voice_placeholder'); ?>"<?php echo $audio_voice_select === '__custom__' ? '' : ' hidden'; ?>>
         </div>
       </div>
       <div class="sai-field">
-        <label for="oai_tts_key_runware"><?php echo saiT('audio_key'); ?></label>
-        <input type="password" name="oai_tts_key" id="oai_tts_key_runware" autocomplete="off" value="<?php echo htmlspecialchars((string)$audio_key); ?>">
+        <label for="oai_tts_runware_voice"><?php echo saiT('audio_voice_label'); ?></label>
+        <input type="text" name="oai_tts_runware_voice" id="oai_tts_runware_voice" list="sai-runware-voices" value="<?php echo htmlspecialchars((string)$audio_runware_voice); ?>" placeholder="<?php echo saiT('runware_custom_voice_placeholder'); ?>">
+        <datalist id="sai-runware-voices">
+          <?php foreach ($knownVoices as $name => $id): ?>
+            <option value="<?php echo $id; ?>" label="<?php echo $name; ?>"></option>
+          <?php endforeach; ?>
+        </datalist>
+        <small><?php echo saiT('runware_voice_hint'); ?></small>
+      </div>
+      <div class="sai-field">
+        <label for="oai_tts_runware_key"><?php echo saiT('audio_key'); ?></label>
+        <input type="password" name="oai_tts_runware_key" id="oai_tts_runware_key" autocomplete="off" value="<?php echo htmlspecialchars((string)$audio_runware_key); ?>">
         <small>https://runware.ai</small>
       </div>
       <p class="sai-manual-note"><?php echo saiT('runware_no_speed_note'); ?></p>
-    </div>
+    </fieldset>
 
     <div class="sai-actions">
       <button type="submit"><?php echo saiT('save'); ?></button>
@@ -245,31 +240,30 @@ if ($audio_voice === '') {
 
 <script>
 (function () {
-  const provider = document.getElementById('oai_tts_provider');
-  const openaiFields = document.getElementById('sai-openai-fields');
-  const runwareFields = document.getElementById('sai-runware-fields');
-  const modelSelect = document.getElementById('oai_tts_model_runware');
-  const voiceSelect = document.getElementById('oai_tts_voice_runware');
-  const modelCustom = document.getElementById('oai_tts_model_custom');
-  const voiceCustom = document.getElementById('oai_tts_voice_custom');
+  try {
+    const provider = document.getElementById('oai_tts_provider');
+    const openaiBlock = document.getElementById('sai-openai-fields');
+    const runwareBlock = document.getElementById('sai-runware-fields');
+    if (!provider) return;
 
-  function toggleFields() {
-    const isRunware = provider && provider.value === 'runware';
-    if (openaiFields) openaiFields.hidden = isRunware;
-    if (runwareFields) runwareFields.hidden = !isRunware;
+    function sync() {
+      const isRunware = provider.value === 'runware';
+      if (openaiBlock) {
+        openaiBlock.classList.toggle('is-active', !isRunware);
+        const badge = openaiBlock.querySelector('.sai-badge');
+        if (badge) badge.hidden = isRunware;
+      }
+      if (runwareBlock) {
+        runwareBlock.classList.toggle('is-active', isRunware);
+        const badge = runwareBlock.querySelector('.sai-badge');
+        if (badge) badge.hidden = !isRunware;
+      }
+    }
+    provider.addEventListener('change', sync);
+    sync();
+  } catch (e) {
+    // Le basculement visuel est optionnel ; le formulaire fonctionne sans lui.
+    console.warn(e);
   }
-  function toggleCustom(select, customInput) {
-    if (!select || !customInput) return;
-    customInput.hidden = select.value !== '__custom__';
-  }
-  function sync() {
-    toggleFields();
-    toggleCustom(modelSelect, modelCustom);
-    toggleCustom(voiceSelect, voiceCustom);
-  }
-  if (provider) provider.addEventListener('change', sync);
-  if (modelSelect) modelSelect.addEventListener('change', sync);
-  if (voiceSelect) voiceSelect.addEventListener('change', sync);
-  sync();
 })();
 </script>
