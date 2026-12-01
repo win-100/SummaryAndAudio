@@ -38,6 +38,9 @@ FreshRSS_Context::$user_conf = (object) [
     'oai_prompt' => 'prompt',
     'oai_prompt_2' => 'prompt2',
     'oai_provider' => 'openai',
+    'oai_summary_openai_url' => 'https://api.example.com',
+    'oai_summary_openai_key' => '',
+    'oai_summary_openai_model' => 'my-configured-model',
 ];
 
 ob_start();
@@ -52,7 +55,32 @@ if ($msg !== 'missing config') {
 }
 echo "SummarizeAction reports missing config as expected\n";
 
-// --- Test 2 : speakAction OpenAI sans clé ---
+// --- Test 2 : synthetic sans clé ---
+FreshRSS_Context::$user_conf = (object) [
+    'oai_url' => 'https://api.example.com',
+    'oai_key' => '',
+    'oai_model' => 'syn:large:text',
+    'oai_prompt' => 'prompt',
+    'oai_prompt_2' => 'prompt2',
+    'oai_provider' => 'synthetic',
+    'oai_summary_synthetic_url' => 'https://api.example.com/openai/v1',
+    'oai_summary_synthetic_key' => '',
+    'oai_summary_synthetic_model' => 'syn:large:text',
+];
+
+ob_start();
+$controller->summarizeAction();
+$output = ob_get_clean();
+$data = json_decode($output, true);
+$msg = $data['response']['data'] ?? null;
+
+if ($msg !== 'missing config') {
+    echo "Expected missing config message for synthetic, got {$msg}\n";
+    exit(1);
+}
+echo "SummarizeAction (synthetic) reports missing config as expected\n";
+
+// --- Test 3 : speakAction OpenAI sans clé ---
 FreshRSS_Context::$user_conf = (object) [
     'oai_tts_provider' => 'openai',
     'oai_tts_openai_url' => 'https://api.example.com',
@@ -75,7 +103,7 @@ if ($msg !== 'missing config') {
 }
 echo "SpeakAction (OpenAI) reports missing config as expected\n";
 
-// --- Test 3 : speakAction Runware sans clé ---
+// --- Test 4 : speakAction Runware sans clé ---
 FreshRSS_Context::$user_conf = (object) [
     'oai_tts_provider' => 'runware',
     'oai_tts_runware_key' => '',
@@ -97,7 +125,7 @@ if ($msg !== 'missing config') {
 }
 echo "SpeakAction (Runware) reports missing config as expected\n";
 
-// --- Test 4 : limite de 5000 caractères pour Runware ---
+// --- Test 5 : limite de 5000 caractères pour Runware ---
 $method = new ReflectionMethod(FreshExtension_SummaryAndAudio_Controller::class, 'truncateChars');
 $method->setAccessible(true);
 $long = str_repeat('a', 6000);
@@ -108,7 +136,7 @@ if (strlen($truncated) !== 5000) {
 }
 echo "truncateChars enforces the 5000-character limit for Runware\n";
 
-// --- Test 5 : regex HTTP/2 et HTTP/1.x ---
+// --- Test 6 : regex HTTP/2 et HTTP/1.x ---
 $pattern = '#HTTP/\d+(?:\.\d+)?\s+(\d+)#';
 $headers = ['HTTP/2 200', 'HTTP/1.1 404'];
 foreach ($headers as $line) {

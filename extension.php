@@ -55,6 +55,7 @@ class SummaryAndAudioExtension extends Minz_Extension
       'data-preparing-request' => self::t('preparing_request'),
       'data-pending-openai' => self::t('pending_openai'),
       'data-pending-ollama' => self::t('pending_ollama'),
+      'data-pending-synthetic' => self::t('pending_synthetic'),
       'data-preparing-audio' => self::t('preparing_audio'),
       'data-audio-failed' => self::t('audio_failed'),
       'data-receiving-answer' => self::t('receiving_answer'),
@@ -100,13 +101,29 @@ class SummaryAndAudioExtension extends Minz_Extension
   public function handleConfigureAction()
   {
     if (Minz_Request::isPost()) {
-      // Section résumé (inchangée)
-      FreshRSS_Context::$user_conf->oai_url      = Minz_Request::param('oai_url', '');
-      FreshRSS_Context::$user_conf->oai_key      = Minz_Request::param('oai_key', '');
-      FreshRSS_Context::$user_conf->oai_model    = Minz_Request::param('oai_model', '');
+      // Section résumé (deux providers indépendants + synthetic)
+      FreshRSS_Context::$user_conf->oai_provider = Minz_Request::param('oai_provider', 'openai');
       FreshRSS_Context::$user_conf->oai_prompt   = Minz_Request::param('oai_prompt', '');
       FreshRSS_Context::$user_conf->oai_prompt_2 = Minz_Request::param('oai_prompt_2', '');
-      FreshRSS_Context::$user_conf->oai_provider = Minz_Request::param('oai_provider', '');
+
+      // Configuration OpenAI
+      FreshRSS_Context::$user_conf->oai_summary_openai_url   = Minz_Request::param('oai_summary_openai_url', 'https://api.openai.com');
+      FreshRSS_Context::$user_conf->oai_summary_openai_key   = Minz_Request::param('oai_summary_openai_key', '');
+      FreshRSS_Context::$user_conf->oai_summary_openai_model = Minz_Request::param('oai_summary_openai_model', '');
+
+      // Configuration Ollama (clé optionnelle)
+      FreshRSS_Context::$user_conf->oai_summary_ollama_url   = Minz_Request::param('oai_summary_ollama_url', '');
+      FreshRSS_Context::$user_conf->oai_summary_ollama_key   = Minz_Request::param('oai_summary_ollama_key', '');
+      FreshRSS_Context::$user_conf->oai_summary_ollama_model = Minz_Request::param('oai_summary_ollama_model', '');
+
+      // Configuration Synthetic
+      FreshRSS_Context::$user_conf->oai_summary_synthetic_url = Minz_Request::param('oai_summary_synthetic_url', 'https://api.synthetic.new/openai/v1');
+      FreshRSS_Context::$user_conf->oai_summary_synthetic_key = Minz_Request::param('oai_summary_synthetic_key', '');
+      $syntheticModel = Minz_Request::param('oai_summary_synthetic_model', '');
+      if ($syntheticModel === '__custom__') {
+        $syntheticModel = trim((string)Minz_Request::param('oai_summary_synthetic_model_custom', ''));
+      }
+      FreshRSS_Context::$user_conf->oai_summary_synthetic_model = trim((string)$syntheticModel);
 
       // Section audio (deux configurations indépendantes)
       FreshRSS_Context::$user_conf->oai_tts_provider = Minz_Request::param('oai_tts_provider', 'openai');

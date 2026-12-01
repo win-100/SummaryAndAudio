@@ -6,18 +6,44 @@ class FreshExtension_SummaryAndAudio_Controller extends Minz_ActionController
   {
     $this->view->_layout(false);
 
-    $oai_url = FreshRSS_Context::$user_conf->oai_url;
-    $oai_key = FreshRSS_Context::$user_conf->oai_key;
-    $oai_model = FreshRSS_Context::$user_conf->oai_model;
+    $oai_provider = FreshRSS_Context::$user_conf->oai_provider ?: 'openai';
+
+    if ($oai_provider === 'ollama') {
+      $oai_url = FreshRSS_Context::$user_conf->oai_summary_ollama_url
+        ?: FreshRSS_Context::$user_conf->oai_url;
+      $oai_key = FreshRSS_Context::$user_conf->oai_summary_ollama_key
+        ?: FreshRSS_Context::$user_conf->oai_key;
+      $oai_model = FreshRSS_Context::$user_conf->oai_summary_ollama_model
+        ?: FreshRSS_Context::$user_conf->oai_model;
+    } elseif ($oai_provider === 'synthetic') {
+      $oai_url = FreshRSS_Context::$user_conf->oai_summary_synthetic_url
+        ?: 'https://api.synthetic.new/openai/v1';
+      $oai_key = FreshRSS_Context::$user_conf->oai_summary_synthetic_key;
+      $oai_model = FreshRSS_Context::$user_conf->oai_summary_synthetic_model
+        ?: 'syn:large:text';
+    } else {
+      $oai_url = FreshRSS_Context::$user_conf->oai_summary_openai_url
+        ?: FreshRSS_Context::$user_conf->oai_url;
+      $oai_key = FreshRSS_Context::$user_conf->oai_summary_openai_key
+        ?: FreshRSS_Context::$user_conf->oai_key;
+      $oai_model = FreshRSS_Context::$user_conf->oai_summary_openai_model
+        ?: FreshRSS_Context::$user_conf->oai_model;
+    }
+
     $oai_prompt_base = FreshRSS_Context::$user_conf->oai_prompt;
     $oai_prompt_more = FreshRSS_Context::$user_conf->oai_prompt_2;
-    $oai_provider = FreshRSS_Context::$user_conf->oai_provider;
     $use_more = Minz_Request::param('more');
     $oai_prompt = $use_more ? $oai_prompt_more : $oai_prompt_base;
 
+    $missingKey = $this->isEmpty($oai_key);
+    if ($oai_provider === 'ollama') {
+      // Clé optionnelle pour Ollama (proxy interne)
+      $missingKey = false;
+    }
+
     if (
       $this->isEmpty($oai_url) ||
-      $this->isEmpty($oai_key) ||
+      $missingKey ||
       $this->isEmpty($oai_model) ||
       $this->isEmpty($oai_prompt)
     ) {
@@ -46,14 +72,6 @@ class FreshExtension_SummaryAndAudio_Controller extends Minz_ActionController
     $markdownContent = $this->htmlToMarkdown($content);
 
     $oai_url = rtrim($oai_url, '/');
-    if ($oai_provider !== 'ollama' && !preg_match('/\/v\d+\/?$/', $oai_url)) {
-      $oai_url .= '/v1';
-    }
-
-    $headers = [
-      'Content-Type: application/json',
-      'Authorization: Bearer ' . $oai_key,
-    ];
 
     if ($oai_provider === 'ollama') {
       $payload = json_encode([
@@ -63,7 +81,26 @@ class FreshExtension_SummaryAndAudio_Controller extends Minz_ActionController
         'stream' => true,
       ]);
       $summaryUrl = rtrim($oai_url, '/') . '/api/generate';
+    } elseif ($oai_provider === 'synthetic') {
+      // URL de base de Synthetic : OpenAI-compatible, inclut /openai/v1
+      if (!preg_match('#/openai/v\d+/?$#', $oai_url)) {
+        $oai_url .= '/openai/v1';
+      }
+      $payload = json_encode([
+        'model' => $oai_model,
+        'messages' => [
+          [ 'role' => 'system', 'content' => $oai_prompt ],
+          [ 'role' => 'user', 'content' => "input: \n" . $markdownContent ],
+        ],
+        'max_tokens' => 2048,
+        'temperature' => 1,
+        'stream' => true,
+      ]);
+      $summaryUrl = $oai_url . '/chat/completions';
     } else {
+      if (!preg_match('/\/v\d+\/?$/', $oai_url)) {
+        $oai_url .= '/v1';
+      }
       $payload = json_encode([
         'model' => $oai_model,
         'input' => [
@@ -76,6 +113,13 @@ class FreshExtension_SummaryAndAudio_Controller extends Minz_ActionController
         'stream' => true,
       ]);
       $summaryUrl = $oai_url . '/responses';
+    }
+
+    $headers = [
+      'Content-Type: application/json',
+    ];
+    if (!$this->isEmpty($oai_key)) {
+      $headers[] = 'Authorization: Bearer ' . $oai_key;
     }
 
     header('X-Summary-Provider: ' . $oai_provider);

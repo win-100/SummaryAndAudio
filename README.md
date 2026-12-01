@@ -25,14 +25,29 @@ SummaryAndAudio is a fork of [LiangWei88/xExtension-ArticleSummary](https://gith
 The configuration screen is split into two independent sections. The audio section keeps both provider configurations side by side (OpenAI and Runware), and only the one selected at the top is used for playback - switching between them never loses the other configuration.
 
 ### Summaries
-These settings control how article summaries are generated. Pick the provider and configure accordingly.
+These settings control how article summaries are generated. Prompts are shared across providers; the provider configuration (base URL, key, model) is kept independently per provider, so switching never loses anything.
 
-1. **Provider**: "OpenAI" or "Ollama".
-2. **Base URL**: Enter the base URL of your language model API (e.g., `https://api.openai.com`). Do not include the version path (e.g., `/v1`).
-3. **API Key**: Provide your API key for authentication.
-4. **Model Name**: Specify the model name you wish to use for summarisation (e.g., `gpt-4.1`).
-5. **Prompt (High-Level)**: Prompt used to produce a concise, high-level summary (required).
-6. **Prompt (Detailed)**: Prompt used for the extended, more detailed summary (optional — enables the `+` button).
+1. **Provider**: "OpenAI", "Ollama" or "Synthetic".
+2. **Prompt (High-Level)**: Prompt used to produce a concise, high-level summary (required).
+3. **Prompt (Detailed)**: Prompt used for the extended, more detailed summary (optional - enables the `+` button).
+
+#### OpenAI
+1. **Base URL**: e.g., `https://api.openai.com` (no `/v1`).
+2. **API Key**: Your OpenAI API key.
+3. **Model Name**: e.g., `gpt-5-nano`.
+
+#### Ollama
+1. **Base URL**: e.g., `http://192.168.1.70:11434`.
+2. **Model Name**: Name of the model on your Ollama instance.
+3. **API Key** (optional): for authenticated proxies.
+
+#### Synthetic
+Synthetic provides an OpenAI-compatible API.
+
+1. **Base URL**: `https://api.synthetic.new/openai/v1` (with the version path).
+2. **API Key**: Your Synthetic API key.
+3. **Model**: One of the `syn:` aliases (`syn:large:text` — recommended, `syn:small:text`, `syn:large:vision`, `syn:small:vision`) or any other `hf:` identifier.
+
 
 ### Audio playback
 Audio playback is fully independent from summaries and uses its own provider, model, key, and voice.

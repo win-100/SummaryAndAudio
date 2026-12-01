@@ -7,11 +7,24 @@ function saiVal($key, $default = '') {
 
 // --- Config résumé (inchangée) ---
 $provider  = saiVal('oai_provider', 'openai');
-$url       = saiVal('oai_url', 'https://api.openai.com');
-$key       = saiVal('oai_key', '');
-$model     = saiVal('oai_model', 'gpt-5-nano');
 $prompt    = saiVal('oai_prompt', '');
 $prompt_2  = saiVal('oai_prompt_2', '');
+
+// Configs résumés par fournisseur (fallback legacy pour OpenAI et Ollama)
+$sum_openai_url   = saiVal('oai_summary_openai_url', '') ?: saiVal('oai_url', '') ?: 'https://api.openai.com';
+$sum_openai_key   = saiVal('oai_summary_openai_key', '') ?: saiVal('oai_key', '');
+$sum_openai_model = saiVal('oai_summary_openai_model', '') ?: saiVal('oai_model', '') ?: 'gpt-5-nano';
+
+$sum_ollama_url   = saiVal('oai_summary_ollama_url', '') ?: ($provider === 'ollama' ? saiVal('oai_url', '') : '');
+$sum_ollama_key   = saiVal('oai_summary_ollama_key', '') ?: ($provider === 'ollama' ? saiVal('oai_key', '') : '');
+$sum_ollama_model = saiVal('oai_summary_ollama_model', '') ?: ($provider === 'ollama' ? saiVal('oai_model', '') : '');
+
+$sum_synthetic_url   = saiVal('oai_summary_synthetic_url', '') ?: 'https://api.synthetic.new/openai/v1';
+$sum_synthetic_key   = saiVal('oai_summary_synthetic_key', '');
+$sum_synthetic_model_raw = saiVal('oai_summary_synthetic_model', '') ?: 'syn:large:text';
+$knownSyntheticModels = ['syn:large:text', 'syn:small:text', 'syn:large:vision', 'syn:small:vision'];
+$sum_synthetic_model = in_array($sum_synthetic_model_raw, $knownSyntheticModels, true) ? $sum_synthetic_model_raw : '__custom__';
+$sum_synthetic_custom_model = ($sum_synthetic_model === '__custom__') ? $sum_synthetic_model_raw : '';
 
 // --- Legacy (ancienne version de l'extension) ---
 $legacy_voice_openai = FreshRSS_Context::$user_conf->oai_voice ?? '';
@@ -20,6 +33,10 @@ $legacy_tts_model    = saiVal('oai_tts_model', '');
 
 // --- Config audio, séparée par fournisseur ---
 $audio_provider = saiVal('oai_tts_provider', 'openai');
+
+// Fallback legacy (ancien écran partagé)
+$url = saiVal('oai_url', 'https://api.openai.com');
+$key = saiVal('oai_key', '');
 
 // OpenAI : clé/modèle/voix/vitesse/URL propres à OpenAI
 $audio_openai_url    = saiVal('oai_tts_openai_url', '') ?: saiVal('oai_tts_url', '') ?: $url;
@@ -113,28 +130,7 @@ function saiT($key) {
   <section class="sai-section">
     <h2><?php echo saiT('summary_section'); ?></h2>
     <p class="sai-intro"><?php echo saiT('summary_section_intro'); ?></p>
-    <div class="sai-row">
-      <div class="sai-field">
-        <label for="oai_provider"><?php echo saiT('summary_provider'); ?></label>
-        <select name="oai_provider" id="oai_provider">
-          <option value="openai" <?php echo ($provider === 'openai' ? 'selected' : ''); ?>><?php echo saiT('openai'); ?></option>
-          <option value="ollama" <?php echo ($provider === 'ollama' ? 'selected' : ''); ?>><?php echo saiT('ollama'); ?></option>
-        </select>
-      </div>
-      <div class="sai-field">
-        <label for="oai_model"><?php echo saiT('summary_model'); ?></label>
-        <input type="text" name="oai_model" id="oai_model" value="<?php echo htmlspecialchars((string)$model); ?>">
-      </div>
-    </div>
-    <div class="sai-field">
-      <label for="oai_url"><?php echo saiT('summary_url'); ?></label>
-      <input type="text" name="oai_url" id="oai_url" value="<?php echo htmlspecialchars((string)$url); ?>">
-      <small><?php echo saiT('base_url'); ?></small>
-    </div>
-    <div class="sai-field">
-      <label for="oai_key"><?php echo saiT('summary_key'); ?></label>
-      <input type="password" name="oai_key" id="oai_key" autocomplete="off" value="<?php echo htmlspecialchars((string)$key); ?>">
-    </div>
+
     <div class="sai-field">
       <label for="oai_prompt"><?php echo saiT('summary_prompt_required'); ?></label>
       <textarea name="oai_prompt" id="oai_prompt" required><?php echo htmlspecialchars((string)$prompt); ?></textarea>
@@ -143,6 +139,85 @@ function saiT($key) {
       <label for="oai_prompt_2"><?php echo saiT('summary_prompt_optional'); ?></label>
       <textarea name="oai_prompt_2" id="oai_prompt_2"><?php echo htmlspecialchars((string)$prompt_2); ?></textarea>
     </div>
+
+    <div class="sai-field" style="max-width:420px">
+      <label for="oai_provider"><?php echo saiT('summary_provider'); ?></label>
+      <select name="oai_provider" id="oai_provider">
+        <option value="openai" <?php echo ($provider === 'openai' ? 'selected' : ''); ?>><?php echo saiT('openai'); ?></option>
+        <option value="ollama" <?php echo ($provider === 'ollama' ? 'selected' : ''); ?>><?php echo saiT('ollama'); ?></option>
+        <option value="synthetic" <?php echo ($provider === 'synthetic' ? 'selected' : ''); ?>><?php echo saiT('synthetic'); ?></option>
+      </select>
+      <small><?php echo saiT('summary_active_note'); ?></small>
+    </div>
+
+    <!-- OpenAI -->
+    <fieldset class="sai-provider-block<?php echo $provider === 'openai' ? ' is-active' : ''; ?>" id="sai-summary-openai-block">
+      <legend><?php echo saiT('openai'); ?><span class="sai-badge"<?php echo $provider === 'openai' ? '' : ' hidden'; ?>><?php echo saiT('active_badge'); ?></span></legend>
+      <div class="sai-row">
+        <div class="sai-field">
+          <label for="oai_summary_openai_url"><?php echo saiT('summary_url'); ?></label>
+          <input type="text" name="oai_summary_openai_url" id="oai_summary_openai_url" value="<?php echo htmlspecialchars((string)$sum_openai_url); ?>">
+          <small><?php echo saiT('base_url'); ?></small>
+        </div>
+        <div class="sai-field">
+          <label for="oai_summary_openai_model"><?php echo saiT('summary_model'); ?></label>
+          <input type="text" name="oai_summary_openai_model" id="oai_summary_openai_model" value="<?php echo htmlspecialchars((string)$sum_openai_model); ?>">
+        </div>
+      </div>
+      <div class="sai-field">
+        <label for="oai_summary_openai_key"><?php echo saiT('summary_key'); ?></label>
+        <input type="password" name="oai_summary_openai_key" id="oai_summary_openai_key" autocomplete="off" value="<?php echo htmlspecialchars((string)$sum_openai_key); ?>">
+      </div>
+    </fieldset>
+
+    <!-- Ollama -->
+    <fieldset class="sai-provider-block<?php echo $provider === 'ollama' ? ' is-active' : ''; ?>" id="sai-summary-ollama-block">
+      <legend><?php echo saiT('ollama'); ?><span class="sai-badge"<?php echo $provider === 'ollama' ? '' : ' hidden'; ?>><?php echo saiT('active_badge'); ?></span></legend>
+      <div class="sai-row">
+        <div class="sai-field">
+          <label for="oai_summary_ollama_url"><?php echo saiT('summary_url'); ?></label>
+          <input type="text" name="oai_summary_ollama_url" id="oai_summary_ollama_url" value="<?php echo htmlspecialchars((string)$sum_ollama_url); ?>" placeholder="http://192.168.1.70:11434">
+          <small><?php echo saiT('base_url'); ?></small>
+        </div>
+        <div class="sai-field">
+          <label for="oai_summary_ollama_model"><?php echo saiT('summary_model'); ?></label>
+          <input type="text" name="oai_summary_ollama_model" id="oai_summary_ollama_model" value="<?php echo htmlspecialchars((string)$sum_ollama_model); ?>">
+        </div>
+      </div>
+      <div class="sai-field">
+        <label for="oai_summary_ollama_key"><?php echo saiT('summary_key'); ?></label>
+        <input type="password" name="oai_summary_ollama_key" id="oai_summary_ollama_key" autocomplete="off" value="<?php echo htmlspecialchars((string)$sum_ollama_key); ?>">
+        <small><?php echo saiT('summary_key_optional'); ?></small>
+      </div>
+    </fieldset>
+
+    <!-- Synthetic -->
+    <fieldset class="sai-provider-block<?php echo $provider === 'synthetic' ? ' is-active' : ''; ?>" id="sai-summary-synthetic-block">
+      <legend><?php echo saiT('synthetic'); ?><span class="sai-badge"<?php echo $provider === 'synthetic' ? '' : ' hidden'; ?>><?php echo saiT('active_badge'); ?></span></legend>
+      <div class="sai-row">
+        <div class="sai-field">
+          <label for="oai_summary_synthetic_url"><?php echo saiT('summary_url'); ?></label>
+          <input type="text" name="oai_summary_synthetic_url" id="oai_summary_synthetic_url" value="<?php echo htmlspecialchars((string)$sum_synthetic_url); ?>">
+          <small><?php echo saiT('synthetic_url_note'); ?></small>
+        </div>
+        <div class="sai-field">
+          <label for="oai_summary_synthetic_model"><?php echo saiT('summary_model'); ?></label>
+          <select name="oai_summary_synthetic_model" id="oai_summary_synthetic_model">
+            <option value="syn:large:text" <?php echo $sum_synthetic_model === 'syn:large:text' ? 'selected' : ''; ?>>syn:large:text — <?php echo saiT('synthetic_large_text'); ?></option>
+            <option value="syn:small:text" <?php echo $sum_synthetic_model === 'syn:small:text' ? 'selected' : ''; ?>>syn:small:text — <?php echo saiT('synthetic_small_text'); ?></option>
+            <option value="syn:large:vision" <?php echo $sum_synthetic_model === 'syn:large:vision' ? 'selected' : ''; ?>>syn:large:vision — <?php echo saiT('synthetic_large_vision'); ?></option>
+            <option value="syn:small:vision" <?php echo $sum_synthetic_model === 'syn:small:vision' ? 'selected' : ''; ?>>syn:small:vision — <?php echo saiT('synthetic_small_vision'); ?></option>
+            <option value="__custom__" <?php echo $sum_synthetic_model === '__custom__' ? 'selected' : ''; ?>><?php echo saiT('synthetic_other_model'); ?></option>
+          </select>
+          <input type="text" id="oai_summary_synthetic_model_custom" name="oai_summary_synthetic_model_custom" value="<?php echo htmlspecialchars($sum_synthetic_custom_model); ?>" placeholder="<?php echo saiT('synthetic_custom_placeholder'); ?>"<?php echo $sum_synthetic_model === '__custom__' ? '' : ' hidden'; ?>>
+          <small><?php echo saiT('synthetic_model_hint'); ?></small>
+        </div>
+      </div>
+      <div class="sai-field">
+        <label for="oai_summary_synthetic_key"><?php echo saiT('summary_key'); ?></label>
+        <input type="password" name="oai_summary_synthetic_key" id="oai_summary_synthetic_key" autocomplete="off" value="<?php echo htmlspecialchars((string)$sum_synthetic_key); ?>">
+      </div>
+    </fieldset>
   </section>
 
   <section class="sai-section">
@@ -241,26 +316,50 @@ function saiT($key) {
 <script>
 (function () {
   try {
-    const provider = document.getElementById('oai_tts_provider');
-    const openaiBlock = document.getElementById('sai-openai-fields');
-    const runwareBlock = document.getElementById('sai-runware-fields');
-    if (!provider) return;
+    // Badge "Actif" sur le fournisseur actif (audio et résumé)
+    const sections = [
+      {
+        providerId: 'oai_tts_provider',
+        blocks: [
+          { id: 'sai-openai-fields', provider: 'openai' },
+          { id: 'sai-runware-fields', provider: 'runware' },
+        ],
+      },
+      {
+        providerId: 'oai_provider',
+        blocks: [
+          { id: 'sai-summary-openai-block', provider: 'openai' },
+          { id: 'sai-summary-ollama-block', provider: 'ollama' },
+          { id: 'sai-summary-synthetic-block', provider: 'synthetic' },
+        ],
+      },
+    ];
+    sections.forEach((section) => {
+      const provider = document.getElementById(section.providerId);
+      if (!provider) return;
+      function sync() {
+        section.blocks.forEach((block) => {
+          const el = document.getElementById(block.id);
+          if (!el) return;
+          const isActive = provider.value === block.provider;
+          el.classList.toggle('is-active', isActive);
+          const badge = el.querySelector('.sai-badge');
+          if (badge) badge.hidden = !isActive;
+        });
+      }
+      provider.addEventListener('change', sync);
+      sync();
+    });
 
-    function sync() {
-      const isRunware = provider.value === 'runware';
-      if (openaiBlock) {
-        openaiBlock.classList.toggle('is-active', !isRunware);
-        const badge = openaiBlock.querySelector('.sai-badge');
-        if (badge) badge.hidden = isRunware;
-      }
-      if (runwareBlock) {
-        runwareBlock.classList.toggle('is-active', isRunware);
-        const badge = runwareBlock.querySelector('.sai-badge');
-        if (badge) badge.hidden = !isRunware;
-      }
+    // Champ custom pour un modèle Synthetic hors liste
+    const modelSelect = document.getElementById('oai_summary_synthetic_model');
+    const modelCustom = document.getElementById('oai_summary_synthetic_model_custom');
+    function syncCustom() {
+      if (!modelSelect || !modelCustom) return;
+      modelCustom.hidden = modelSelect.value !== '__custom__';
     }
-    provider.addEventListener('change', sync);
-    sync();
+    if (modelSelect) modelSelect.addEventListener('change', syncCustom);
+    syncCustom();
   } catch (e) {
     // Le basculement visuel est optionnel ; le formulaire fonctionne sans lui.
     console.warn(e);

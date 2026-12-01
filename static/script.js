@@ -188,7 +188,8 @@ async function summarizeButtonClick(target) {
     }
 
     const provider = response.headers.get('X-Summary-Provider') || 'openai';
-    setOaiState(container, 1, provider === 'ollama' ? t.pendingOllama : t.pendingOpenai, null);
+    const pendingText = provider === 'ollama' ? t.pendingOllama : provider === 'synthetic' ? t.pendingSynthetic : t.pendingOpenai;
+    setOaiState(container, 1, pendingText, null);
     await streamSummary(container, response, provider);
   } catch (error) {
     console.error(error);
@@ -225,6 +226,38 @@ async function streamSummary(container, response, provider) {
             }
           } catch (e) {
             console.error('Error parsing JSON:', e, 'Chunk:', jsonString);
+          }
+        }
+      }
+    } else if (provider === 'synthetic') {
+      // Format SSE OpenAI chat completions : choices[0].delta.content
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) {
+          setOaiState(container, 0, 'finish', null);
+          break;
+        }
+        buffer += decoder.decode(value, { stream: true });
+        const parts = buffer.split(/\n\n/);
+        buffer = parts.pop();
+        for (const part of parts) {
+          const lines = part.trim().split('\n');
+          const dataLine = lines.find(l => l.startsWith('data:'));
+          if (!dataLine) continue;
+          const data = dataLine.slice(5).trim();
+          if (data === '[DONE]') {
+            setOaiState(container, 0, 'finish', null);
+            return;
+          }
+          try {
+            const json = JSON.parse(data);
+            const delta = json.choices && json.choices[0] && json.choices[0].delta && json.choices[0].delta.content;
+            if (delta) {
+              text += delta;
+              setOaiState(container, 0, null, marked.parse(text));
+            }
+          } catch (e) {
+            console.error('Error parsing JSON:', e, 'Chunk:', data);
           }
         }
       }
