@@ -1,3 +1,24 @@
+// Surligne le paragraphe en cours de lecture (priorité absolue),
+// sinon celui en cours de chargement. Les autres paragraphes ne sont pas surlignés.
+function recomputeHighlight(container) {
+  const article = container.querySelector('.oai-summary-article');
+  if (!article) return;
+  article.querySelectorAll('p.oai-para-playing, p.oai-para-loading').forEach(p => {
+    p.classList.remove('oai-para-playing', 'oai-para-loading');
+  });
+  const playingBtn = container.querySelector('.oai-tts-paragraph.oai-playing');
+  if (playingBtn) {
+    const p = playingBtn.closest('p');
+    if (p) p.classList.add('oai-para-playing');
+    return;
+  }
+  const loadingBtn = container.querySelector('.oai-tts-paragraph.oai-loading');
+  if (loadingBtn) {
+    const p = loadingBtn.closest('p');
+    if (p) p.classList.add('oai-para-loading');
+  }
+}
+
 if (document.readyState && document.readyState !== 'loading') {
   configureSummarizeButtons();
 } else {
@@ -238,6 +259,7 @@ async function ttsButtonClick(target, forceStop = false, preload = false) {
           target.setAttribute('title', readLabel);
         }
       }
+      recomputeHighlight(container);
       return;
     }
 
@@ -318,6 +340,7 @@ async function ttsButtonClick(target, forceStop = false, preload = false) {
       target._audio = null;
       log.textContent = '';
       log.style.display = 'none';
+      target.classList.remove('oai-loading');
       target.classList.remove('oai-playing');
       target.setAttribute('aria-label', readLabel);
       target.setAttribute('title', readLabel);
@@ -329,35 +352,47 @@ async function ttsButtonClick(target, forceStop = false, preload = false) {
         parent.setAttribute('title', readLabel);
         parent._sequence = null;
       }
+      recomputeHighlight(container);
+      return;
+    }
+
+    if (target.classList.contains('oai-loading')) {
+      // Le paragraphe est encore en chargement : pas de basculement manuel.
       return;
     }
 
     if (target._audio.paused) {
       try {
         await target._audio.play();
+        target.classList.remove('oai-loading');
         target.classList.add('oai-playing');
         target.setAttribute('aria-label', pauseLabel);
         target.setAttribute('title', pauseLabel);
         log.textContent = '';
         log.style.display = 'none';
+        recomputeHighlight(container);
         maybePreloadNext(target);
       } catch (err) {
         console.error('Playback failed', err);
         log.textContent = msgAudioFailed;
         log.style.display = 'block';
+        target.classList.remove('oai-loading');
         target.classList.remove('oai-playing');
         target.setAttribute('aria-label', readLabel);
         target.setAttribute('title', readLabel);
+        recomputeHighlight(container);
         target._audio.addEventListener(
           'canplay',
           async () => {
             try {
               await target._audio.play();
+              target.classList.remove('oai-loading');
               target.classList.add('oai-playing');
               target.setAttribute('aria-label', pauseLabel);
               target.setAttribute('title', pauseLabel);
               log.textContent = '';
               log.style.display = 'none';
+              recomputeHighlight(container);
               maybePreloadNext(target);
             } catch (err2) {
               console.error('Playback retry failed', err2);
@@ -369,9 +404,11 @@ async function ttsButtonClick(target, forceStop = false, preload = false) {
       }
     } else {
       target._audio.pause();
+      target.classList.remove('oai-loading');
       target.classList.remove('oai-playing');
       target.setAttribute('aria-label', readLabel);
       target.setAttribute('title', readLabel);
+      recomputeHighlight(container);
     }
     if (target._sequenceParent) {
       const parent = target._sequenceParent;
@@ -388,6 +425,7 @@ async function ttsButtonClick(target, forceStop = false, preload = false) {
         }
       }
     }
+    recomputeHighlight(container);
     return;
   }
 
@@ -425,6 +463,8 @@ async function ttsButtonClick(target, forceStop = false, preload = false) {
     log.textContent = msgPrepAudio;
     log.style.display = 'block';
   }
+  target.classList.add('oai-loading');
+  recomputeHighlight(container);
   try {
     const audio = target._audio || document.createElement('audio');
     if (!target._audio) {
@@ -433,10 +473,16 @@ async function ttsButtonClick(target, forceStop = false, preload = false) {
       audio.src = audioUrl;
       audio.preload = 'auto';
       audio.load();
+      audio.addEventListener('canplay', () => {
+        target.classList.remove('oai-loading');
+        recomputeHighlight(container);
+      });
       audio.addEventListener('ended', () => {
+        target.classList.remove('oai-loading');
         target.classList.remove('oai-playing');
         target.setAttribute('aria-label', readLabel);
         target.setAttribute('title', readLabel);
+        recomputeHighlight(container);
         if (target._sequenceParent) {
           const parent = target._sequenceParent;
           target._sequenceParent = null;
@@ -448,9 +494,11 @@ async function ttsButtonClick(target, forceStop = false, preload = false) {
         () => {
           log.textContent = msgAudioFailed;
           log.style.display = 'block';
+          target.classList.remove('oai-loading');
           target.classList.remove('oai-playing');
           target.setAttribute('aria-label', readLabel);
           target.setAttribute('title', readLabel);
+          recomputeHighlight(container);
           if (target._sequenceParent) {
             const parent = target._sequenceParent;
             target._sequenceParent = null;
@@ -465,19 +513,23 @@ async function ttsButtonClick(target, forceStop = false, preload = false) {
     if (!preload) {
       try {
         await audio.play();
+        target.classList.remove('oai-loading');
         target.classList.add('oai-playing');
         target.setAttribute('aria-label', pauseLabel);
         target.setAttribute('title', pauseLabel);
         log.textContent = '';
         log.style.display = 'none';
+        recomputeHighlight(container);
         maybePreloadNext(target);
       } catch (err) {
         console.error('Playback failed', err);
         log.textContent = msgAudioFailed;
         log.style.display = 'block';
+        target.classList.remove('oai-loading');
         target.classList.remove('oai-playing');
         target.setAttribute('aria-label', readLabel);
         target.setAttribute('title', readLabel);
+        recomputeHighlight(container);
       }
     }
   } catch (err) {
@@ -487,6 +539,9 @@ async function ttsButtonClick(target, forceStop = false, preload = false) {
       log.style.display = 'block';
     }
     target._audio = null;
+    target.classList.remove('oai-loading');
+    target.classList.remove('oai-playing');
+    recomputeHighlight(container);
   } finally {
     if (!preload) {
       target.disabled = false;

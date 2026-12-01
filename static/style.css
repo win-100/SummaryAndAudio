@@ -115,3 +115,34 @@
   cursor: pointer;
 }
 
+
+/* Paragraphe en cours de lecture / en chargement */
+.oai-summary-article p.oai-para-playing,
+.oai-summary-article p.oai-para-loading {
+  background: color-mix(in srgb, var(--frss-background-color-dark) 20%, transparent);
+  border-radius: 6px;
+  padding: 0.3em 0.5em;
+  margin: 0.15em -0.5em;
+  transition: background 0.15s ease;
+}
+
+/* Spinner sur le bouton en cours de chargement */
+.oai-tts-btn.oai-loading {
+  cursor: progress;
+}
+
+.oai-tts-btn.oai-loading .oai-tts-play,
+.oai-tts-btn.oai-loading .oai-tts-pause {
+  display: none;
+}
+
+.oai-tts-btn.oai-loading::after {
+  content: '';
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  border: 2px solid var(--frss-font-color-light);
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: oai-spin 0.7s linear infinite;
+}
