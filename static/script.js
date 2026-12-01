@@ -36,6 +36,14 @@ function configureSummarizeButtons() {
         }
         break;
       }
+      if (target.matches('.oai-summary-read-btn')) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (target.dataset.request) {
+          summaryReadButtonClick(target);
+        }
+        break;
+      }
       if (target.matches('.oai-tts-btn')) {
         e.preventDefault();
         e.stopPropagation();
@@ -48,11 +56,54 @@ function configureSummarizeButtons() {
   }, false);
 }
 
+// Arrête la lecture du résumé en cours (quand une nouvelle requête ou un reset commence)
+function stopSummaryRead(container) {
+  const btn = container.querySelector('.oai-summary-read-btn');
+  if (!btn || !btn._summaryAudio) return;
+  btn._summaryAudio.pause();
+  btn._summaryAudio.src = '';
+  btn._summaryAudio = null;
+  btn.classList.remove('oai-playing');
+  btn.setAttribute('aria-label', container.dataset.read);
+  btn.setAttribute('title', container.dataset.read);
+}
+
+// Arrête la lecture de l'article en cours (séquentielle)
+function stopArticlePlayback(container) {
+  container.querySelectorAll('.oai-tts-paragraph').forEach((btn) => {
+    if (btn._audio) {
+      btn._audio.pause();
+      btn._audio.src = '';
+      btn._audio = null;
+    }
+    btn._sequenceParent = null;
+    btn.classList.remove('oai-loading');
+    btn.classList.remove('oai-playing');
+    btn.setAttribute('aria-label', container.dataset.read);
+    btn.setAttribute('title', container.dataset.read);
+  });
+  const articleBtn = container.querySelector('.oai-tts-btn:not(.oai-tts-paragraph)');
+  if (articleBtn) {
+    articleBtn._sequence = null;
+    articleBtn._playNextParagraph = null;
+    articleBtn.classList.remove('oai-playing');
+    articleBtn.setAttribute('aria-label', container.dataset.read);
+    articleBtn.setAttribute('title', container.dataset.read);
+  }
+  const article = container.querySelector('.oai-summary-article');
+  if (article) {
+    article.querySelectorAll('p.oai-para-playing, p.oai-para-loading').forEach((p) => {
+      p.classList.remove('oai-para-playing', 'oai-para-loading');
+    });
+  }
+}
+
 function setOaiState(container, statusType, statusMsg, summaryText) {
   const button = container.querySelector('.oai-summary-btn');
   const moreButton = container.querySelector('.oai-summary-more');
   const content = container.querySelector('.oai-summary-content');
   const log = container.querySelector('.oai-summary-log');
+  const readBtn = container.querySelector('.oai-summary-read-btn');
   if (statusMsg !== null) {
     if (statusMsg === 'finish') {
       log.textContent = '';
@@ -63,16 +114,20 @@ function setOaiState(container, statusType, statusMsg, summaryText) {
     }
   }
   if (statusType === 1) {
+    stopSummaryRead(container);
     container.classList.add('oai-loading');
     container.classList.remove('oai-error');
     button.disabled = true;
     content.innerHTML = '';
+    if (readBtn) readBtn.style.display = 'none';
     if (moreButton) moreButton.style.display = 'none';
   } else if (statusType === 2) {
+    stopSummaryRead(container);
     container.classList.remove('oai-loading');
     container.classList.add('oai-error');
     button.disabled = false;
     content.innerHTML = '';
+    if (readBtn) readBtn.style.display = 'none';
     if (moreButton) moreButton.style.display = 'none';
   } else {
     container.classList.remove('oai-loading');
@@ -92,6 +147,10 @@ function setOaiState(container, statusType, statusMsg, summaryText) {
 
   if (summaryText) {
     content.innerHTML = summaryText;
+  }
+  // Afficher le bouton lecture seulement quand il y a un résumé à lire
+  if (readBtn) {
+    readBtn.style.display = content.textContent.trim() ? '' : 'none';
   }
 }
 
@@ -220,6 +279,108 @@ async function streamSummary(container, response, provider) {
   } catch (error) {
     console.error(error);
     setOaiState(container, 2, t.requestFailed + ' (4)', null);
+  }
+}
+
+async function summaryReadButtonClick(target) {
+  const container = target.closest('.oai-summary-wrap');
+  stopArticlePlayback(container);
+  const log = container.querySelector('.oai-summary-log');
+  const t = container.dataset;
+  const readLabel = t.read;
+  const pauseLabel = t.pause;
+  const msgPrepAudio = t.preparingAudio;
+  const msgAudioFailed = t.audioFailed;
+
+  const content = container.querySelector('.oai-summary-content');
+  const text = content ? content.textContent.trim() : '';
+
+  if (target._summaryAudio) {
+    if (target._summaryAudio.paused) {
+      try {
+        await target._summaryAudio.play();
+        target.classList.add('oai-playing');
+        target.setAttribute('aria-label', pauseLabel);
+        target.setAttribute('title', pauseLabel);
+        log.textContent = '';
+        log.style.display = 'none';
+      } catch (err) {
+        console.error('Playback failed', err);
+        log.textContent = msgAudioFailed;
+        log.style.display = 'block';
+        target.classList.remove('oai-playing');
+        target.setAttribute('aria-label', readLabel);
+        target.setAttribute('title', readLabel);
+      }
+    } else {
+      target._summaryAudio.pause();
+      target.classList.remove('oai-playing');
+      target.setAttribute('aria-label', readLabel);
+      target.setAttribute('title', readLabel);
+    }
+    return;
+  }
+
+  if (!text) return;
+
+  target.disabled = true;
+  log.textContent = msgPrepAudio;
+  log.style.display = 'block';
+
+  try {
+    const url = target.dataset.request;
+    const form = new URLSearchParams();
+    form.append('ajax', 'true');
+    form.append('_csrf', context.csrf);
+    form.append('content', text);
+
+    const testAudio = document.createElement('audio');
+    let responseFormat = 'opus';
+    if (!testAudio.canPlayType('audio/ogg; codecs=opus')) {
+      if (testAudio.canPlayType('audio/mpeg')) {
+        responseFormat = 'mp3';
+      } else if (testAudio.canPlayType('audio/ogg')) {
+        responseFormat = 'ogg';
+      }
+    }
+    form.append('format', responseFormat);
+
+    const audio = document.createElement('audio');
+    const qs = url.includes('?') ? '&' : '?';
+    audio.src = url + qs + form.toString();
+    audio.preload = 'auto';
+    audio.load();
+    target._summaryAudio = audio;
+
+    audio.addEventListener('ended', () => {
+      target.classList.remove('oai-playing');
+      target.setAttribute('aria-label', readLabel);
+      target.setAttribute('title', readLabel);
+      target._summaryAudio = null;
+      log.textContent = '';
+      log.style.display = 'none';
+    });
+    audio.addEventListener('error', () => {
+      log.textContent = msgAudioFailed;
+      log.style.display = 'block';
+      target.classList.remove('oai-playing');
+      target.setAttribute('aria-label', readLabel);
+      target.setAttribute('title', readLabel);
+      target._summaryAudio = null;
+    }, { once: true });
+
+    await audio.play();
+    target.classList.add('oai-playing');
+    target.setAttribute('aria-label', pauseLabel);
+    target.setAttribute('title', pauseLabel);
+    log.textContent = '';
+    log.style.display = 'none';
+  } catch (err) {
+    console.error(err);
+    log.textContent = msgAudioFailed;
+    log.style.display = 'block';
+  } finally {
+    target.disabled = false;
   }
 }
 

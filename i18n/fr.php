@@ -21,6 +21,7 @@ return [
     'read_paragraph' => 'Lire le paragraphe',
     'summarize' => 'Résumer',
     'longer_summary' => 'Résumé plus long',
+    'read_summary' => 'Lire le résumé',
     'preparing_request' => 'Préparation de la requête...',
     'pending_openai' => 'En attente de la réponse de OpenAI...',
     'pending_ollama' => "En attente de la réponse d'Ollama...",

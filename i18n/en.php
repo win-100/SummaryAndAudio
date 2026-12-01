@@ -21,6 +21,7 @@ return [
     'read_paragraph' => 'Read paragraph',
     'summarize' => 'Summarize',
     'longer_summary' => 'Longer summary',
+    'read_summary' => 'Read summary',
     'preparing_request' => 'Preparing request...',
     'pending_openai' => 'Pending answer from OpenAI...',
     'pending_ollama' => 'Pending answer from Ollama...',

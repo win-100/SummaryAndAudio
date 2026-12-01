@@ -154,3 +154,32 @@
   border-radius: 50%;
   animation: oai-spin 0.7s linear infinite;
 }
+
+/* Bouton lecture du résumé */
+.oai-summary-read-btn {
+  --oai-summary-read-icon-size: 2em;
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  margin-bottom: 0.4em;
+}
+
+.oai-summary-read-btn .oai-summary-read-icon {
+  width: 1em;
+  height: 1em;
+  color: var(--frss-font-color-light);
+}
+
+.oai-summary-read-btn .oai-summary-read-pause {
+  display: none;
+}
+
+.oai-summary-read-btn.oai-playing .oai-summary-read-play {
+  display: none;
+}
+
+.oai-summary-read-btn.oai-playing .oai-summary-read-pause {
+  display: inline;
+}
+

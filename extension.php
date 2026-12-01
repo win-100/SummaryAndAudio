@@ -43,6 +43,8 @@ class SummaryAndAudioExtension extends Minz_Extension
     $icon_tts_play = str_replace('<svg ', '<svg class="oai-tts-icon oai-tts-play" ', file_get_contents(__DIR__ . '/static/img/play.svg'));
     $icon_tts_pause = str_replace('<svg ', '<svg class="oai-tts-icon oai-tts-pause" ', file_get_contents(__DIR__ . '/static/img/pause.svg'));
     $icon = str_replace('<svg ', '<svg class="oai-summary-icon" ', file_get_contents(__DIR__ . '/static/img/summary.svg'));
+    $icon_summary_play = str_replace('<svg ', '<svg class="oai-summary-read-icon oai-summary-read-play" ', file_get_contents(__DIR__ . '/static/img/play.svg'));
+    $icon_summary_pause = str_replace('<svg ', '<svg class="oai-summary-read-icon oai-summary-read-pause" ', file_get_contents(__DIR__ . '/static/img/pause.svg'));
 
     $paragraph_button = '<button data-request="' . $url_tts . '" class="oai-tts-btn oai-tts-paragraph" aria-label="' . self::t('read_paragraph') . '" title="' . self::t('read_paragraph') . '">'
       . $icon_tts_play . $icon_tts_pause . '</button>';
@@ -71,6 +73,8 @@ class SummaryAndAudioExtension extends Minz_Extension
         . '<div class="oai-summary-box">'
         . '<div class="oai-summary-loader"></div>'
         . '<div class="oai-summary-log"></div>'
+        . '<button data-request="' . $url_tts . '" class="oai-summary-read-btn btn btn-small" aria-label="' . self::t('read_summary') . '" title="' . self::t('read_summary') . '">'
+        . $icon_summary_play . $icon_summary_pause . '</button>'
         . '<div class="oai-summary-content"></div>'
         . ($has_more ? '<button data-request="' . $url_more . '" class="oai-summary-btn oai-summary-more btn btn-small" aria-label="' . self::t('longer_summary') . '" title="' . self::t('longer_summary') . '">+</button>' : '')
         . '</div>'
