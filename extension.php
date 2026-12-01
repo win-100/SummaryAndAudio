@@ -96,19 +96,42 @@ class SummaryAndAudioExtension extends Minz_Extension
   public function handleConfigureAction()
   {
     if (Minz_Request::isPost()) {
-      FreshRSS_Context::$user_conf->oai_url = Minz_Request::param('oai_url', '');
-      FreshRSS_Context::$user_conf->oai_key = Minz_Request::param('oai_key', '');
-      FreshRSS_Context::$user_conf->oai_model = Minz_Request::param('oai_model', '');
-      FreshRSS_Context::$user_conf->oai_prompt = Minz_Request::param('oai_prompt', '');
+      // Section résumé (inchangée)
+      FreshRSS_Context::$user_conf->oai_url      = Minz_Request::param('oai_url', '');
+      FreshRSS_Context::$user_conf->oai_key      = Minz_Request::param('oai_key', '');
+      FreshRSS_Context::$user_conf->oai_model    = Minz_Request::param('oai_model', '');
+      FreshRSS_Context::$user_conf->oai_prompt   = Minz_Request::param('oai_prompt', '');
       FreshRSS_Context::$user_conf->oai_prompt_2 = Minz_Request::param('oai_prompt_2', '');
       FreshRSS_Context::$user_conf->oai_provider = Minz_Request::param('oai_provider', '');
-      FreshRSS_Context::$user_conf->oai_tts_model = Minz_Request::param('oai_tts_model', '');
-      FreshRSS_Context::$user_conf->oai_voice = Minz_Request::param('oai_voice', '');
-      $speed = (float)Minz_Request::param('oai_speed', 1.1);
-      if ($speed < 0.5 || $speed > 4) {
-        $speed = 1.1;
+
+      // Section audio
+      $provider = Minz_Request::param('oai_tts_provider', 'openai');
+      FreshRSS_Context::$user_conf->oai_tts_provider = $provider;
+      FreshRSS_Context::$user_conf->oai_tts_language = Minz_Request::param('oai_tts_language', 'fr');
+      FreshRSS_Context::$user_conf->oai_tts_key      = Minz_Request::param('oai_tts_key', '');
+
+      if ($provider === 'runware') {
+        $model = Minz_Request::param('oai_tts_model', '');
+        if ($model === '__custom__') {
+          $model = trim((string)Minz_Request::param('oai_tts_model_custom', ''));
+        }
+        $voice = Minz_Request::param('oai_tts_voice', '');
+        if ($voice === '__custom__') {
+          $voice = trim((string)Minz_Request::param('oai_tts_voice_custom', ''));
+        }
+        FreshRSS_Context::$user_conf->oai_tts_model = $model;
+        FreshRSS_Context::$user_conf->oai_tts_voice = $voice;
+      } else {
+        $speed = (float)Minz_Request::param('oai_tts_speed', 1.1);
+        if ($speed < 0.5 || $speed > 4) {
+          $speed = 1.1;
+        }
+        FreshRSS_Context::$user_conf->oai_tts_url   = Minz_Request::param('oai_tts_url', 'https://api.openai.com');
+        FreshRSS_Context::$user_conf->oai_tts_model = Minz_Request::param('oai_tts_model', '');
+        FreshRSS_Context::$user_conf->oai_tts_voice = Minz_Request::param('oai_tts_voice', '');
+        FreshRSS_Context::$user_conf->oai_tts_speed = $speed;
       }
-      FreshRSS_Context::$user_conf->oai_speed = $speed;
+
       FreshRSS_Context::$user_conf->save();
     }
   }

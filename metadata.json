@@ -1,8 +1,8 @@
 {
   "name": "SummaryAndAudio",
   "author": "win-100",
-  "description": "FreshRSS extension that generates concise and detailed summaries using the OpenAI API and lets you listen to articles through customizable text-to-speech. Easily configure the model, API key, and reading speed to get the most out of your RSS feeds.",
-  "version": "0.1.4",
+  "description": "FreshRSS extension that generates concise and detailed summaries using OpenAI or Ollama and lets you listen to articles through OpenAI TTS or Runware (HeyGen Voice). Independent providers, independent configuration.",
+  "version": "0.2.0",
   "entrypoint": "SummaryAndAudio",
   "type": "user"
 }

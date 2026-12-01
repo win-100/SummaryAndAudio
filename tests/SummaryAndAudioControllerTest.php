@@ -8,7 +8,7 @@ class FreshRSS_Context { public static $user_conf; }
 class Minz_Request {
     public static $params = [];
     public static function param($name) {
-        return self::$params[$name] ?? null; // No 'more' or 'id' parameter needed for this test
+        return self::$params[$name] ?? null;
     }
 }
 class FreshRSS_Factory {
@@ -25,29 +25,24 @@ class FreshRSS_Factory {
     }
 }
 
-// Set up configuration with missing key to trigger config error
-FreshRSS_Context::$user_conf = (object) [
-    'oai_url' => 'https://api.example.com',
-    'oai_key' => '', // missing on purpose
-    'oai_model' => 'my-configured-model',
-    'oai_prompt' => 'prompt',
-    'oai_prompt_2' => 'prompt2',
-    'oai_provider' => 'openai',
-    'oai_tts_model' => 'my-tts-model',
-    'oai_voice' => 'my-voice',
-    'oai_speed' => 1.1,
-];
-
-// Capture the output of summarizeAction()
-ob_start();
 $controller = new FreshExtension_SummaryAndAudio_Controller();
 $controller->view = new class {
     public function _layout($layout) {}
 };
+
+// --- Test 1 : summarizeAction sans clé API ---
+FreshRSS_Context::$user_conf = (object) [
+    'oai_url' => 'https://api.example.com',
+    'oai_key' => '',
+    'oai_model' => 'my-configured-model',
+    'oai_prompt' => 'prompt',
+    'oai_prompt_2' => 'prompt2',
+    'oai_provider' => 'openai',
+];
+
+ob_start();
 $controller->summarizeAction();
 $output = ob_get_clean();
-
-// Decode the JSON response
 $data = json_decode($output, true);
 $msg = $data['response']['data'] ?? null;
 
@@ -55,57 +50,71 @@ if ($msg !== 'missing config') {
     echo "Expected missing config message, got {$msg}\n";
     exit(1);
 }
-
 echo "SummarizeAction reports missing config as expected\n";
 
-// Reset configuration with valid key for TTS test
-FreshRSS_Context::$user_conf->oai_key = 'test-key';
-
-// Test fetchTtsParamsAction()
-ob_start();
-$controller->fetchTtsParamsAction();
-$ttsOutput = ob_get_clean();
-$ttsData = json_decode($ttsOutput, true);
-$voice = $ttsData['response']['data']['voice'] ?? null;
-$format = $ttsData['response']['data']['format'] ?? null;
-$speed = $ttsData['response']['data']['speed'] ?? null;
-
-if ($voice !== 'my-voice') {
-    echo "Voice mismatch: expected my-voice, got {$voice}\n";
-    exit(1);
-}
-
-if ($format !== 'opus') {
-    echo "Format mismatch: expected opus, got {$format}\n";
-    exit(1);
-}
-
-if ($speed !== 1.1) {
-    echo "Speed mismatch: expected 1.1, got {$speed}\n";
-    exit(1);
-}
-
-echo "Voice matches configuration\n";
-echo "Format matches configuration\n";
-echo "Speed matches configuration\n";
-
-// Verify header status code regex supports HTTP/2 responses
-$pattern = '#HTTP/\d+(?:\.\d+)?\s+(\d+)#';
-$headers = [
-    'HTTP/2 200',
-    'HTTP/1.1 404',
+// --- Test 2 : speakAction OpenAI sans clé ---
+FreshRSS_Context::$user_conf = (object) [
+    'oai_url' => 'https://api.example.com',
+    'oai_key' => '',
+    'oai_tts_provider' => 'openai',
+    'oai_tts_model' => 'gpt-tts-1',
+    'oai_tts_voice' => 'alloy',
+    'oai_tts_speed' => 1.1,
 ];
+
+Minz_Request::$params = ['content' => 'Hello world', 'format' => 'mp3'];
+ob_start();
+$controller->speakAction();
+$output = ob_get_clean();
+$data = json_decode($output, true);
+$msg = $data['response']['data'] ?? null;
+
+if ($msg !== 'missing config') {
+    echo "Expected missing config message for OpenAI audio, got {$msg}\n";
+    exit(1);
+}
+echo "SpeakAction (OpenAI) reports missing config as expected\n";
+
+// --- Test 3 : speakAction Runware sans clé ---
+FreshRSS_Context::$user_conf = (object) [
+    'oai_tts_provider' => 'runware',
+    'oai_tts_key' => '',
+    'oai_tts_model' => 'heygen:voice@1.0-turbo-free',
+    'oai_tts_voice' => '41f17b4ebd334ac99a91c2aada5f86d7',
+    'oai_tts_language' => 'fr',
+];
+
+Minz_Request::$params = ['content' => 'Hello world', 'format' => 'mp3'];
+ob_start();
+$controller->speakAction();
+$output = ob_get_clean();
+$data = json_decode($output, true);
+$msg = $data['response']['data'] ?? null;
+
+if ($msg !== 'missing config') {
+    echo "Expected missing config message for Runware audio, got {$msg}\n";
+    exit(1);
+}
+echo "SpeakAction (Runware) reports missing config as expected\n";
+
+// --- Test 4 : limite de 5000 caractères pour Runware ---
+$method = new ReflectionMethod(FreshExtension_SummaryAndAudio_Controller::class, 'truncateChars');
+$method->setAccessible(true);
+$long = str_repeat('a', 6000);
+$truncated = $method->invoke($controller, $long, 5000);
+if (strlen($truncated) !== 5000) {
+    echo "truncateChars should keep 5000 chars, got " . strlen($truncated) . "\n";
+    exit(1);
+}
+echo "truncateChars enforces the 5000-character limit for Runware\n";
+
+// --- Test 5 : regex HTTP/2 et HTTP/1.x ---
+$pattern = '#HTTP/\d+(?:\.\d+)?\s+(\d+)#';
+$headers = ['HTTP/2 200', 'HTTP/1.1 404'];
 foreach ($headers as $line) {
-    if (!preg_match($pattern, $line, $m)) {
-        echo "Regex failed to match header: {$line}\n";
-        exit(1);
-    }
-    // Ensure captured status is numeric
-    if (!is_numeric($m[1])) {
-        echo "Regex did not capture status code for header: {$line}\n";
+    if (!preg_match($pattern, $line, $m) || !is_numeric($m[1])) {
+        echo "Regex failed for header: {$line}\n";
         exit(1);
     }
 }
-
 echo "Header regex matches HTTP/2 and HTTP/1.x responses\n";
-

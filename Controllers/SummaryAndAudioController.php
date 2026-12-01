@@ -153,11 +153,24 @@ class FreshExtension_SummaryAndAudio_Controller extends Minz_ActionController
   {
     $this->view->_layout(false);
 
-    $oai_url = FreshRSS_Context::$user_conf->oai_url;
-    $oai_key = FreshRSS_Context::$user_conf->oai_key;
+    $provider = FreshRSS_Context::$user_conf->oai_tts_provider
+      ?: 'openai';
+
+    if ($provider === 'runware') {
+      $this->speakWithRunware();
+      return;
+    }
+
+    // Par défaut : OpenAI
+    $oai_url = FreshRSS_Context::$user_conf->oai_tts_url
+      ?: FreshRSS_Context::$user_conf->oai_url;
+    $oai_key = FreshRSS_Context::$user_conf->oai_tts_key
+      ?: FreshRSS_Context::$user_conf->oai_key;
     $tts_model = FreshRSS_Context::$user_conf->oai_tts_model;
-    $voice = FreshRSS_Context::$user_conf->oai_voice;
-    $speed = FreshRSS_Context::$user_conf->oai_speed;
+    $voice = FreshRSS_Context::$user_conf->oai_tts_voice
+      ?: FreshRSS_Context::$user_conf->oai_voice;
+    $speed = FreshRSS_Context::$user_conf->oai_tts_speed
+      ?: FreshRSS_Context::$user_conf->oai_speed;
     if ($speed === null || !is_numeric($speed)) {
       $speed = 1.1;
     }
@@ -257,6 +270,8 @@ class FreshExtension_SummaryAndAudio_Controller extends Minz_ActionController
       $decoded = json_decode($errorBody, true);
       if ($decoded && isset($decoded['error']['message'])) {
         $msg = $decoded['error']['message'];
+      } elseif ($decoded && isset($decoded['errors'][0]['message'])) {
+        $msg = $decoded['errors'][0]['message'];
       }
       echo json_encode(array(
         'response' => array(
@@ -269,27 +284,26 @@ class FreshExtension_SummaryAndAudio_Controller extends Minz_ActionController
     return;
   }
 
-  public function fetchTtsParamsAction()
+  private function speakWithRunware()
   {
-    $this->view->_layout(false);
-    header('Content-Type: application/json');
+    $content = Minz_Request::param('content');
 
-    $oai_url = FreshRSS_Context::$user_conf->oai_url;
-    $oai_key = FreshRSS_Context::$user_conf->oai_key;
-    $tts_model = FreshRSS_Context::$user_conf->oai_tts_model;
-    $voice = FreshRSS_Context::$user_conf->oai_voice;
-    $speed = FreshRSS_Context::$user_conf->oai_speed;
-    if ($speed === null || !is_numeric($speed)) {
-      $speed = 1.1;
-    }
-    $speed = max(0.5, min(4, (float)$speed));
+    // Format unique MP3 : au mieux compatible avec les navigateurs
+    $outputFormat = 'MP3';
 
-    if (
-      $this->isEmpty($oai_url) ||
-      $this->isEmpty($oai_key) ||
-      $this->isEmpty($tts_model) ||
-      $this->isEmpty($voice)
-    ) {
+    // Trim global pour respecter la limite de 5000 caractères du modèle
+    $content = $this->truncateChars($content ?? '', 5000);
+
+    $apiKey = FreshRSS_Context::$user_conf->oai_tts_key
+      ?: FreshRSS_Context::$user_conf->oai_key;
+    $model = FreshRSS_Context::$user_conf->oai_tts_model
+      ?: 'heygen:voice@1.0-turbo-free';
+    $voice = FreshRSS_Context::$user_conf->oai_tts_voice
+      ?: '41f17b4ebd334ac99a91c2aada5f86d7'; // Cecily
+    $language = FreshRSS_Context::$user_conf->oai_tts_language ?: 'fr';
+
+    if ($this->isEmpty($apiKey) || $this->isEmpty($model) || $this->isEmpty($voice) || $this->isEmpty($content)) {
+      header('Content-Type: application/json');
       echo json_encode(array(
         'response' => array(
           'data' => 'missing config',
@@ -300,28 +314,116 @@ class FreshExtension_SummaryAndAudio_Controller extends Minz_ActionController
       return;
     }
 
-    $oai_url = rtrim($oai_url, '/');
-    if (!preg_match('/\/v\d+\/?$/', $oai_url)) {
-      $oai_url .= '/v1';
+    $taskUuid = $this->generateUuid();
+
+    $payload = json_encode([
+      [
+        'taskType' => 'audioInference',
+        'taskUUID' => $taskUuid,
+        'model' => $model,
+        'outputFormat' => $outputFormat,
+        'speech' => [
+          'text' => $content,
+          'voice' => $voice,
+          'language' => $language,
+        ],
+      ],
+    ]);
+
+    $ch = curl_init('https://api.runware.ai/v1');
+    curl_setopt_array($ch, [
+      CURLOPT_POST => true,
+      CURLOPT_HTTPHEADER => [
+        'Content-Type: application/json',
+        'Authorization: Bearer ' . $apiKey,
+      ],
+      CURLOPT_POSTFIELDS => $payload,
+      CURLOPT_RETURNTRANSFER => true,
+      CURLOPT_TIMEOUT => 180,
+    ]);
+
+    $raw = curl_exec($ch);
+    $statusCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $error = $raw === false ? curl_error($ch) : null;
+    curl_close($ch);
+
+    $audioURL = null;
+    if ($raw !== false && $statusCode >= 200 && $statusCode < 300) {
+      $decoded = json_decode($raw, true);
+      $data = $decoded['data'] ?? $decoded;
+      if (is_array($data) && isset($data[0])) {
+        $audioURL = $data[0]['audioURL'] ?? null;
+      } elseif (is_array($data) && isset($data['audioURL'])) {
+        $audioURL = $data['audioURL'];
+      }
     }
 
-    $successResponse = array(
-      'response' => array(
-        'data' => array(
-          'oai_url' => $oai_url,
-          'oai_key' => $oai_key,
-          'model' => $tts_model,
-          'voice' => $voice,
-          'speed' => $speed,
-          'format' => 'opus',
+    if ($audioURL === null || $audioURL === '') {
+      $msg = $error ?: 'Runware audio request failed';
+      $decoded = json_decode((string)$raw, true);
+      if (is_array($decoded) && isset($decoded['errors'][0]['message'])) {
+        $msg = $decoded['errors'][0]['message'];
+      } elseif (is_array($decoded) && isset($decoded['error']['message'])) {
+        $msg = $decoded['error']['message'];
+      }
+      header('Content-Type: application/json', true, $statusCode ?: 500);
+      echo json_encode(array(
+        'response' => array(
+          'data' => '',
+          'error' => $msg,
         ),
-        'error' => null
-      ),
-      'status' => 200
-    );
+        'status' => $statusCode ?: 500,
+      ));
+      return;
+    }
 
-    echo json_encode($successResponse);
-    return;
+    // On transmet le flux audio généré à l'origine dans la réponse HTTP.
+    $this->streamRemoteAudio($audioURL);
+  }
+
+  private function streamRemoteAudio($url)
+  {
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+      CURLOPT_RETURNTRANSFER => false,
+      CURLOPT_FOLLOWLOCATION => true,
+      CURLOPT_WRITEFUNCTION => function ($curl, $data) {
+        echo $data;
+        if (function_exists('ob_flush')) {
+          @ob_flush();
+        }
+        flush();
+        return strlen($data);
+      },
+      CURLOPT_TIMEOUT => 180,
+    ]);
+
+    header('Content-Type: audio/mpeg');
+    header('Cache-Control: no-cache');
+
+    $result = curl_exec($ch);
+    if ($result === false) {
+      $error = curl_error($ch);
+      // On ne peut plus renvoyer ni le body ni un autre statut ; on logs l'erreur.
+      error_log('SummaryAndAudio: remote audio fetch failed - ' . $error);
+    }
+    curl_close($ch);
+  }
+
+  private function truncateChars($text, $maxLength)
+  {
+    if (function_exists('mb_substr')) {
+      return mb_substr($text, 0, $maxLength);
+    }
+    return substr($text, 0, $maxLength);
+  }
+
+  private function generateUuid(): string
+  {
+    $data = random_bytes(16);
+    $data[6] = chr((ord($data[6]) & 0x0f) | 0x40); // version 4
+    $data[8] = chr((ord($data[8]) & 0x3f) | 0x80); // variant RFC 4122
+    return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($data), 4));
   }
 
   private function isEmpty($item)
@@ -331,30 +433,24 @@ class FreshExtension_SummaryAndAudio_Controller extends Minz_ActionController
 
   private function htmlToMarkdown($content)
   {
-    // Ensure DOM extension is available; otherwise fall back to plain text
     if (!class_exists('DOMDocument') || !class_exists('DOMXPath')) {
       return trim(strip_tags($content));
     }
 
-    // Creating DOMDocument objects
     $dom = new DOMDocument();
-    libxml_use_internal_errors(true); // Ignore HTML parsing errors
+    libxml_use_internal_errors(true);
     $dom->loadHTML('<?xml encoding="UTF-8">' . $content);
     libxml_clear_errors();
 
-    // Create XPath objects
     $xpath = new DOMXPath($dom);
 
-    // Define an anonymous function to process the node
     $processNode = function ($node, $indentLevel = 0) use (&$processNode, $xpath) {
       $markdown = '';
 
-      // Processing text nodes
       if ($node->nodeType === XML_TEXT_NODE) {
         $markdown .= trim($node->nodeValue);
       }
 
-      // Processing element nodes
       if ($node->nodeType === XML_ELEMENT_NODE) {
         switch ($node->nodeName) {
           case 'p':
@@ -395,9 +491,6 @@ class FreshExtension_SummaryAndAudio_Controller extends Minz_ActionController
             $markdown .= "\n\n";
             break;
           case 'a':
-            // $markdown .= "[";
-            // $markdown .= $processNode($node->firstChild);
-            // $markdown .= "](" . $node->getAttribute('href') . ")";
             $markdown .= "`";
             $markdown .= $processNode($node->firstChild);
             $markdown .= "`";
@@ -446,7 +539,6 @@ class FreshExtension_SummaryAndAudio_Controller extends Minz_ActionController
             $markdown .= "[" . ($alt ? $alt : 'Media') . "]";
             break;
           default:
-            // Tags not considered, only the text inside is kept
             foreach ($node->childNodes as $child) {
               $markdown .= $processNode($child);
             }
@@ -457,19 +549,15 @@ class FreshExtension_SummaryAndAudio_Controller extends Minz_ActionController
       return $markdown;
     };
 
-    // Get all nodes
     $nodes = $xpath->query('//body/*');
 
-    // Process all nodes
     $markdown = '';
     foreach ($nodes as $node) {
       $markdown .= $processNode($node);
     }
 
-    // Remove extra line breaks
     $markdown = preg_replace('/(\n){3,}/', "\n\n", $markdown);
-    
+
     return $markdown;
   }
-
 }
