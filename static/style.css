@@ -119,11 +119,19 @@
 /* Paragraphe en cours de lecture / en chargement */
 .oai-summary-article p.oai-para-playing,
 .oai-summary-article p.oai-para-loading {
-  background: color-mix(in srgb, var(--frss-background-color-dark) 20%, transparent);
-  border-radius: 6px;
-  padding: 0.3em 0.5em;
-  margin: 0.15em -0.5em;
-  transition: background 0.15s ease;
+  background: var(--frss-background-color-dark);
+  color: var(--frss-font-color-light);
+  border-radius: 8px;
+  padding: 0.55em 0.65em;
+  margin: 0.2em -0.65em;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.oai-summary-article p.oai-para-playing a,
+.oai-summary-article p.oai-para-loading a {
+  color: inherit;
+  text-decoration: underline;
 }
 
 /* Spinner sur le bouton en cours de chargement */
