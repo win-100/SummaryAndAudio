@@ -86,6 +86,9 @@ class FreshExtension_SummaryAndAudio_Controller extends Minz_ActionController
       if (!preg_match('#/openai/v\d+/?$#', $oai_url)) {
         $oai_url .= '/openai/v1';
       }
+      // "none" coupe le raisonnement des modèles thinking (évite les résumés
+      // lents ou vides quand le thinking mange le budget max_tokens) ;
+      // repli sur "low" si l'API rejette la valeur.
       $payload = json_encode([
         'model' => $oai_model,
         'messages' => [
@@ -95,6 +98,7 @@ class FreshExtension_SummaryAndAudio_Controller extends Minz_ActionController
         'max_tokens' => 2048,
         'temperature' => 1,
         'stream' => true,
+        'reasoning_effort' => 'none',
       ]);
       $summaryUrl = $oai_url . '/chat/completions';
     } else {
@@ -129,51 +133,75 @@ class FreshExtension_SummaryAndAudio_Controller extends Minz_ActionController
     $respContentType = '';
     $errorBody = '';
 
-    $ch = curl_init($summaryUrl);
-    curl_setopt_array($ch, [
-      CURLOPT_POST => true,
-      CURLOPT_HTTPHEADER => $headers,
-      CURLOPT_POSTFIELDS => $payload,
-      CURLOPT_HEADERFUNCTION => function ($curl, $header) use (&$statusCode, &$respContentType) {
-        $len = strlen($header);
-        if (preg_match('#HTTP/\d+(?:\.\d+)?\s+(\d+)#', $header, $m)) {
-          $statusCode = (int)$m[1];
-        } elseif (stripos($header, 'Content-Type:') === 0) {
-          $respContentType = trim(substr($header, 13));
-        }
-        return $len;
-      },
-      CURLOPT_WRITEFUNCTION => function ($curl, $data) use (&$headersSent, &$statusCode, &$respContentType, &$errorBody) {
-        if (!$headersSent) {
+    // Exécute la requête vers le fournisseur en relayant le flux au navigateur.
+    $sendRequest = function ($payload) use (&$headersSent, &$statusCode, &$respContentType, &$errorBody, $summaryUrl, $headers) {
+      $headersSent = false;
+      $statusCode = 0;
+      $respContentType = '';
+      $errorBody = '';
+
+      $ch = curl_init($summaryUrl);
+      curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_HTTPHEADER => $headers,
+        CURLOPT_POSTFIELDS => $payload,
+        CURLOPT_HEADERFUNCTION => function ($curl, $header) use (&$statusCode, &$respContentType) {
+          $len = strlen($header);
+          if (preg_match('#HTTP/\d+(?:\.\d+)?\s+(\d+)#', $header, $m)) {
+            $statusCode = (int)$m[1];
+          } elseif (stripos($header, 'Content-Type:') === 0) {
+            $respContentType = trim(substr($header, 13));
+          }
+          return $len;
+        },
+        CURLOPT_WRITEFUNCTION => function ($curl, $data) use (&$headersSent, &$statusCode, &$respContentType, &$errorBody) {
+          if (!$headersSent) {
+            if ($statusCode >= 200 && $statusCode < 300) {
+              $type = $respContentType ?: 'text/plain';
+              header('Content-Type: ' . $type);
+              header('Cache-Control: no-cache');
+            } else {
+              header('Content-Type: application/json', true, $statusCode ?: 500);
+            }
+            $headersSent = true;
+          }
           if ($statusCode >= 200 && $statusCode < 300) {
-            $type = $respContentType ?: 'text/plain';
-            header('Content-Type: ' . $type);
-            header('Cache-Control: no-cache');
+            echo $data;
+            if (function_exists('ob_flush')) {
+              @ob_flush();
+            }
+            flush();
           } else {
-            header('Content-Type: application/json', true, $statusCode ?: 500);
+            $errorBody .= $data;
           }
-          $headersSent = true;
-        }
-        if ($statusCode >= 200 && $statusCode < 300) {
-          echo $data;
-          if (function_exists('ob_flush')) {
-            @ob_flush();
-          }
-          flush();
-        } else {
-          $errorBody .= $data;
-        }
-        return strlen($data);
-      },
-    ]);
+          return strlen($data);
+        },
+      ]);
 
-    $result = curl_exec($ch);
-    if ($result === false && !$headersSent) {
-      $errorBody = curl_error($ch);
+      $result = curl_exec($ch);
+      if ($result === false && !$headersSent) {
+        $errorBody = curl_error($ch);
+      }
+      curl_close($ch);
+
+      return $result !== false && $statusCode >= 200 && $statusCode < 300;
+    };
+
+    $ok = $sendRequest($payload);
+
+    // Repli Synthetic : si l'API refuse reasoning_effort "none", on retente avec "low".
+    if (
+      $oai_provider === 'synthetic' &&
+      !$ok && !$headersSent &&
+      ($statusCode === 400 || $statusCode === 422) &&
+      stripos($errorBody, 'reasoning_effort') !== false
+    ) {
+      $payloadData = json_decode($payload, true);
+      $payloadData['reasoning_effort'] = 'low';
+      $ok = $sendRequest(json_encode($payloadData));
     }
-    curl_close($ch);
 
-    if ($result === false || $statusCode < 200 || $statusCode >= 300) {
+    if (!$ok) {
       if (!$headersSent) {
         header('Content-Type: application/json', true, $statusCode ?: 500);
       }
