@@ -22,9 +22,18 @@ $sum_ollama_model = saiVal('oai_summary_ollama_model', '') ?: ($provider === 'ol
 $sum_synthetic_url   = saiVal('oai_summary_synthetic_url', '') ?: 'https://api.synthetic.new/openai/v1';
 $sum_synthetic_key   = saiVal('oai_summary_synthetic_key', '');
 $sum_synthetic_model_raw = saiVal('oai_summary_synthetic_model', '') ?: 'syn:large:text';
-$knownSyntheticModels = ['syn:large:text', 'syn:small:text', 'syn:large:vision', 'syn:small:vision'];
-$sum_synthetic_model = in_array($sum_synthetic_model_raw, $knownSyntheticModels, true) ? $sum_synthetic_model_raw : '__custom__';
+
+// Modèles Synthetic : liste récupérée depuis GET /openai/v1/models (cache 24 h).
+$knownSyntheticModels = SummaryAndAudioExtension::syntheticModels($sum_synthetic_url, (string)$sum_synthetic_key);
+$sum_synthetic_model = array_key_exists($sum_synthetic_model_raw, $knownSyntheticModels) ? $sum_synthetic_model_raw : '__custom__';
 $sum_synthetic_custom_model = ($sum_synthetic_model === '__custom__') ? $sum_synthetic_model_raw : '';
+
+// Température Synthetic : 0 à 2, 0.3 par défaut (limite les mots inventés).
+$sum_synthetic_temperature_raw = saiVal('oai_summary_synthetic_temperature', '');
+$sum_synthetic_temperature = ($sum_synthetic_temperature_raw === '' || !is_numeric($sum_synthetic_temperature_raw))
+    ? 0.3
+    : max(0, min(2, (float)$sum_synthetic_temperature_raw));
+$sum_synthetic_temperature_display = rtrim(rtrim(number_format($sum_synthetic_temperature, 1, '.', ''), '0'), '.');
 
 // --- Legacy (ancienne version de l'extension) ---
 $legacy_voice_openai = FreshRSS_Context::$user_conf->oai_voice ?? '';
@@ -107,6 +116,9 @@ function saiT($key) {
 .sai-field input[type=password],.sai-field input[type=text]{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.85em;letter-spacing:.02em}
 .sai-field textarea{min-height:80px;resize:vertical;line-height:1.5}
 .sai-field small{font-size:.82em;color:#666;line-height:1.4}
+.sai-range{display:flex;align-items:center;gap:12px}
+.sai-range input[type=range]{flex:1;padding:0;accent-color:#2c7be5}
+.sai-range output{min-width:2.2em;text-align:right;font-weight:700;color:#2c7be5;font-variant-numeric:tabular-nums}
 .sai-section input:focus-visible,.sai-section select:focus-visible,.sai-section textarea:focus-visible{outline:2px solid #2c7be5;outline-offset:1px;border-color:#2c7be5}
 .sai-actions{display:flex;gap:10px;margin-top:18px}
 .sai-actions button{padding:11px 22px;font-size:1em;font-weight:700;color:#fff;background:#2c7be5;border:none;border-radius:8px;cursor:pointer}
@@ -203,10 +215,9 @@ function saiT($key) {
         <div class="sai-field">
           <label for="oai_summary_synthetic_model"><?php echo saiT('summary_model'); ?></label>
           <select name="oai_summary_synthetic_model" id="oai_summary_synthetic_model">
-            <option value="syn:large:text" <?php echo $sum_synthetic_model === 'syn:large:text' ? 'selected' : ''; ?>>syn:large:text — <?php echo saiT('synthetic_large_text'); ?></option>
-            <option value="syn:small:text" <?php echo $sum_synthetic_model === 'syn:small:text' ? 'selected' : ''; ?>>syn:small:text — <?php echo saiT('synthetic_small_text'); ?></option>
-            <option value="syn:large:vision" <?php echo $sum_synthetic_model === 'syn:large:vision' ? 'selected' : ''; ?>>syn:large:vision — <?php echo saiT('synthetic_large_vision'); ?></option>
-            <option value="syn:small:vision" <?php echo $sum_synthetic_model === 'syn:small:vision' ? 'selected' : ''; ?>>syn:small:vision — <?php echo saiT('synthetic_small_vision'); ?></option>
+            <?php foreach ($knownSyntheticModels as $modelId => $modelLabel): ?>
+              <option value="<?php echo htmlspecialchars($modelId); ?>" <?php echo $sum_synthetic_model === $modelId ? 'selected' : ''; ?>><?php echo htmlspecialchars($modelLabel); ?></option>
+            <?php endforeach; ?>
             <option value="__custom__" <?php echo $sum_synthetic_model === '__custom__' ? 'selected' : ''; ?>><?php echo saiT('synthetic_other_model'); ?></option>
           </select>
           <input type="text" id="oai_summary_synthetic_model_custom" name="oai_summary_synthetic_model_custom" value="<?php echo htmlspecialchars($sum_synthetic_custom_model); ?>" placeholder="<?php echo saiT('synthetic_custom_placeholder'); ?>"<?php echo $sum_synthetic_model === '__custom__' ? '' : ' hidden'; ?>>
@@ -216,6 +227,14 @@ function saiT($key) {
       <div class="sai-field">
         <label for="oai_summary_synthetic_key"><?php echo saiT('summary_key'); ?></label>
         <input type="password" name="oai_summary_synthetic_key" id="oai_summary_synthetic_key" autocomplete="off" value="<?php echo htmlspecialchars((string)$sum_synthetic_key); ?>">
+      </div>
+      <div class="sai-field">
+        <label for="oai_summary_synthetic_temperature"><?php echo saiT('summary_temperature'); ?></label>
+        <div class="sai-range">
+          <input type="range" name="oai_summary_synthetic_temperature" id="oai_summary_synthetic_temperature" min="0" max="2" step="0.1" value="<?php echo htmlspecialchars($sum_synthetic_temperature_display); ?>">
+          <output for="oai_summary_synthetic_temperature" id="sai-temp-value"><?php echo htmlspecialchars($sum_synthetic_temperature_display); ?></output>
+        </div>
+        <small><?php echo saiT('summary_temperature_note'); ?></small>
       </div>
     </fieldset>
   </section>
@@ -360,6 +379,16 @@ function saiT($key) {
     }
     if (modelSelect) modelSelect.addEventListener('change', syncCustom);
     syncCustom();
+
+    // Valeur affichée du slider de température Synthetic
+    const tempInput = document.getElementById('oai_summary_synthetic_temperature');
+    const tempValue = document.getElementById('sai-temp-value');
+    function syncTemp() {
+      if (!tempInput || !tempValue) return;
+      tempValue.textContent = tempInput.value;
+    }
+    if (tempInput) tempInput.addEventListener('input', syncTemp);
+    syncTemp();
   } catch (e) {
     // Le basculement visuel est optionnel ; le formulaire fonctionne sans lui.
     console.warn(e);

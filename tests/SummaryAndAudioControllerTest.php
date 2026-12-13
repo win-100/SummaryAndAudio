@@ -1,6 +1,8 @@
 <?php
 error_reporting(E_ERROR);
+class Minz_Extension {}
 require __DIR__ . '/../Controllers/SummaryAndAudioController.php';
+require __DIR__ . '/../extension.php';
 
 // Stub classes and functions required by the controller
 class Minz_ActionController {}
@@ -155,6 +157,15 @@ if (($syntheticPayload['stream'] ?? null) !== false) {
     echo "Synthetic payload must disable streaming\n";
     exit(1);
 }
+if (($syntheticPayload['temperature'] ?? null) !== 0.3) {
+    echo "Synthetic payload must default to temperature 0.3\n";
+    exit(1);
+}
+$warmerPayload = $buildPayload->invoke($controller, 'syn:large:text', 'prompt système', 'Contenu article', 0.7);
+if (($warmerPayload['temperature'] ?? null) !== 0.7) {
+    echo "Synthetic payload must use the configured temperature\n";
+    exit(1);
+}
 if (($syntheticPayload['messages'][0]['content'] ?? '') !== 'prompt système') {
     echo "Synthetic payload must keep the system prompt\n";
     exit(1);
@@ -191,3 +202,38 @@ foreach ([['choices' => []], [], null] as $invalid) {
     }
 }
 echo "extractSyntheticContent handles standard payloads and edge cases\n";
+
+// --- Test 9 : température Synthetic lue depuis la config ---
+$temperature = new ReflectionMethod(FreshExtension_SummaryAndAudio_Controller::class, 'syntheticTemperature');
+$temperature->setAccessible(true);
+
+FreshRSS_Context::$user_conf = (object) ['oai_summary_synthetic_temperature' => '1.5'];
+if ($temperature->invoke($controller) !== 1.5) {
+    echo "syntheticTemperature should read the configured value\n";
+    exit(1);
+}
+FreshRSS_Context::$user_conf = (object) [];
+if ($temperature->invoke($controller) !== 0.3) {
+    echo "syntheticTemperature should default to 0.3\n";
+    exit(1);
+}
+FreshRSS_Context::$user_conf = (object) ['oai_summary_synthetic_temperature' => '9'];
+if ($temperature->invoke($controller) !== 2.0) {
+    echo "syntheticTemperature should clamp to 2\n";
+    exit(1);
+}
+echo "syntheticTemperature defaults to 0.3 and clamps to 0-2\n";
+
+// --- Test 10 : liste de secours des modèles Synthetic ---
+$fallback = new ReflectionMethod(SummaryAndAudioExtension::class, 'syntheticModelsFallback');
+$fallback->setAccessible(true);
+$fallbackModels = $fallback->invoke(null);
+if (!is_array($fallbackModels) || !isset($fallbackModels['syn:large:text'])) {
+    echo "syntheticModelsFallback should contain the syn:large:text alias\n";
+    exit(1);
+}
+if (array_key_exists('__custom__', $fallbackModels)) {
+    echo "syntheticModelsFallback must not contain the custom sentinel\n";
+    exit(1);
+}
+echo "syntheticModelsFallback exposes the known model ids\n";

@@ -99,6 +99,122 @@ class SummaryAndAudioExtension extends Minz_Extension
     return self::$i18n[$key] ?? $key;
   }
 
+  // Liste des modèles Synthetic (id => libellé), récupérée depuis l'API
+  // OpenAI-compatible et mise en cache 24 h. Repli sur une liste statique
+  // si l'API est injoignable : la page de configuration reste fonctionnelle.
+  public static function syntheticModels(string $url = '', string $key = ''): array
+  {
+    $endpoint = rtrim($url !== '' ? $url : 'https://api.synthetic.new/openai/v1', '/');
+    if (!preg_match('#/openai/v\d+/?$#', $endpoint)) {
+      $endpoint .= '/openai/v1';
+    }
+    $endpoint .= '/models';
+
+    $cacheFile = sys_get_temp_dir() . '/sai-synthetic-models-' . md5($endpoint) . '.json';
+    $cached = null;
+    if (is_file($cacheFile)) {
+      $raw = @file_get_contents($cacheFile);
+      if ($raw !== false) {
+        $decoded = json_decode($raw, true);
+        if (is_array($decoded) && isset($decoded['models']) && is_array($decoded['models'])) {
+          $cached = $decoded;
+          if (($decoded['expires'] ?? 0) > time()) {
+            return $decoded['models'];
+          }
+        }
+      }
+    }
+
+    $models = self::fetchSyntheticModels($endpoint, $key);
+    if ($models === null) {
+      return $cached['models'] ?? self::syntheticModelsFallback();
+    }
+
+    @file_put_contents($cacheFile, json_encode([
+      'expires' => time() + 86400,
+      'models' => $models,
+    ]));
+    return $models;
+  }
+
+  private static function fetchSyntheticModels(string $endpoint, string $key): ?array
+  {
+    if (!function_exists('curl_init')) {
+      return null;
+    }
+
+    $headers = ['Accept: application/json'];
+    if ($key !== '') {
+      $headers[] = 'Authorization: Bearer ' . $key;
+    }
+
+    $ch = curl_init($endpoint);
+    curl_setopt_array($ch, [
+      CURLOPT_RETURNTRANSFER => true,
+      CURLOPT_HTTPHEADER => $headers,
+      CURLOPT_CONNECTTIMEOUT => 2,
+      CURLOPT_TIMEOUT => 4,
+    ]);
+    $body = curl_exec($ch);
+    $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    if ($body === false || $status < 200 || $status >= 300) {
+      return null;
+    }
+
+    $decoded = json_decode($body, true);
+    if (!is_array($decoded) || !isset($decoded['data']) || !is_array($decoded['data'])) {
+      return null;
+    }
+
+    $models = [];
+    foreach ($decoded['data'] as $item) {
+      if (!is_array($item) || empty($item['id'])) {
+        continue;
+      }
+      $id = (string)$item['id'];
+      $models[$id] = self::syntheticModelLabel($id, $item);
+    }
+
+    return $models !== [] ? $models : null;
+  }
+
+  private static function syntheticModelLabel(string $id, array $item): string
+  {
+    $displayName = trim((string)($item['display_name'] ?? ''));
+    $aliasOf = trim((string)($item['alias_of'] ?? ''));
+
+    if (strpos($id, 'hf:') === 0) {
+      $name = $displayName !== '' ? $displayName : $id;
+      return $name . ' — ' . $id;
+    }
+    // Alias Synthetic (syn:, infinite:) : id puis modèle réel.
+    $modelName = $aliasOf !== '' ? $aliasOf : ($displayName !== '' && $displayName !== $id ? $displayName : '');
+    return $modelName !== '' ? $id . ' — ' . $modelName : $id;
+  }
+
+  // Liste de secours si l'API ne répond pas (état de décembre 2026).
+  private static function syntheticModelsFallback(): array
+  {
+    return [
+      'syn:large:text' => 'syn:large:text — DeepSeek V4.1 Flash',
+      'syn:small:text' => 'syn:small:text — GLM 4.7 Flash',
+      'syn:large:vision' => 'syn:large:vision — Kimi K3.1 Pro',
+      'syn:small:vision' => 'syn:small:vision — Inkling 2 Mini',
+      'infinite:small:vision' => 'infinite:small:vision — DeepSeek V4.1 Flash',
+      'hf:openai/gpt-oss-120b' => 'GPT-OSS 120B — hf:openai/gpt-oss-120b',
+      'hf:Amazon-FMR/Ergo' => 'Amazon Ergo — hf:Amazon-FMR/Ergo',
+      'hf:zai-org/GLM-5.3' => 'GLM 5.3 — hf:zai-org/GLM-5.3',
+      'hf:zai-org/GLM-5.3-Flash' => 'GLM 5.3 Flash — hf:zai-org/GLM-5.3-Flash',
+      'hf:deepseek-ai/DeepSeek-V4.1-Flash-1017' => 'DeepSeek V4.1 Flash 10/17 — hf:deepseek-ai/DeepSeek-V4.1-Flash-1017',
+      'hf:moonshotai/Kimi-K3.1-Pro' => 'Kimi K3.1 Pro — hf:moonshotai/Kimi-K3.1-Pro',
+      'hf:Qwen/Qwen3.8-27B' => 'Qwen 3.8 27B — hf:Qwen/Qwen3.8-27B',
+      'hf:thinkingmachines/Inkling-2-Mini' => 'Inkling 2 Mini — hf:thinkingmachines/Inkling-2-Mini',
+      'hf:zai-org/GLM-4.7-Flash' => 'GLM 4.7 Flash — hf:zai-org/GLM-4.7-Flash',
+    ];
+  }
+
   public function handleConfigureAction()
   {
     if (Minz_Request::isPost()) {
@@ -125,6 +241,12 @@ class SummaryAndAudioExtension extends Minz_Extension
         $syntheticModel = trim((string)Minz_Request::param('oai_summary_synthetic_model_custom', ''));
       }
       FreshRSS_Context::$user_conf->oai_summary_synthetic_model = trim((string)$syntheticModel);
+
+      $syntheticTemperature = Minz_Request::param('oai_summary_synthetic_temperature', '0.3');
+      if (!is_numeric($syntheticTemperature)) {
+        $syntheticTemperature = 0.3;
+      }
+      FreshRSS_Context::$user_conf->oai_summary_synthetic_temperature = max(0, min(2, (float)$syntheticTemperature));
 
       // Section audio (deux configurations indépendantes)
       FreshRSS_Context::$user_conf->oai_tts_provider = Minz_Request::param('oai_tts_provider', 'openai');

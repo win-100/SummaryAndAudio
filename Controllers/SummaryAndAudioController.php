@@ -93,7 +93,12 @@ class FreshExtension_SummaryAndAudio_Controller extends Minz_ActionController
       // "none" coupe le raisonnement des modèles thinking (évite les résumés
       // lents ou vides quand le thinking mange le budget max_tokens) ;
       // repli sur "low" si l'API rejette la valeur.
-      $synthetic_payload = $this->buildSyntheticPayload($oai_model, $oai_prompt, $markdownContent);
+      $synthetic_payload = $this->buildSyntheticPayload(
+        $oai_model,
+        $oai_prompt,
+        $markdownContent,
+        $this->syntheticTemperature()
+      );
       $payload = json_encode($synthetic_payload);
       $summaryUrl = $oai_url . '/chat/completions';
     } else {
@@ -124,8 +129,9 @@ class FreshExtension_SummaryAndAudio_Controller extends Minz_ActionController
     header('X-Summary-Provider: ' . $oai_provider);
 
     // Synthetic : requête standard, réponse JSON complète rendue d'un bloc.
+    // Le résumé long (bouton +) laisse plus de temps au modèle.
     if ($oai_provider === 'synthetic' && is_array($synthetic_payload)) {
-      $this->summarizeSynthetic($summaryUrl, $headers, $synthetic_payload);
+      $this->summarizeSynthetic($summaryUrl, $headers, $synthetic_payload, $use_more ? 120 : 60);
       return;
     }
 
@@ -212,7 +218,7 @@ class FreshExtension_SummaryAndAudio_Controller extends Minz_ActionController
 
   // Construit le payload OpenAI-compatible du fournisseur Synthetic, en mode
   // standard (stream désactivé).
-  private function buildSyntheticPayload($model, $prompt, $markdownContent)
+  private function buildSyntheticPayload($model, $prompt, $markdownContent, $temperature = 0.3)
   {
     return [
       'model' => $model,
@@ -221,10 +227,20 @@ class FreshExtension_SummaryAndAudio_Controller extends Minz_ActionController
         [ 'role' => 'user', 'content' => "input: \n" . $markdownContent ],
       ],
       'max_tokens' => 2048,
-      'temperature' => 1,
+      'temperature' => $temperature,
       'stream' => false,
       'reasoning_effort' => 'none',
     ];
+  }
+
+  // Température configurée pour Synthetic (0 à 2, 0.3 par défaut).
+  private function syntheticTemperature()
+  {
+    $value = FreshRSS_Context::$user_conf->oai_summary_synthetic_temperature ?? null;
+    if ($value === null || $value === '' || !is_numeric($value)) {
+      return 0.3;
+    }
+    return max(0, min(2, (float)$value));
   }
 
   // Extrait le texte du résumé depuis une réponse chat/completions standard.
@@ -257,7 +273,7 @@ class FreshExtension_SummaryAndAudio_Controller extends Minz_ActionController
   }
 
   // Exécute une requête JSON bufferisée (sans streaming).
-  private function postJson($url, array $payload, array $headers)
+  private function postJson($url, array $payload, array $headers, $timeout = 60)
   {
     $ch = curl_init($url);
     curl_setopt_array($ch, [
@@ -266,7 +282,7 @@ class FreshExtension_SummaryAndAudio_Controller extends Minz_ActionController
       CURLOPT_POSTFIELDS => json_encode($payload),
       CURLOPT_RETURNTRANSFER => true,
       CURLOPT_CONNECTTIMEOUT => 15,
-      CURLOPT_TIMEOUT => 60,
+      CURLOPT_TIMEOUT => $timeout,
     ]);
 
     $body = curl_exec($ch);
@@ -295,12 +311,12 @@ class FreshExtension_SummaryAndAudio_Controller extends Minz_ActionController
   }
 
   // Résumé Synthetic en mode standard : une requête, une réponse complète.
-  private function summarizeSynthetic($summaryUrl, array $headers, array $payload)
+  private function summarizeSynthetic($summaryUrl, array $headers, array $payload, $timeout = 60)
   {
     $attemptPayload = $payload;
 
     for ($attempt = 0; $attempt < 2; $attempt++) {
-      $result = $this->postJson($summaryUrl, $attemptPayload, $headers);
+      $result = $this->postJson($summaryUrl, $attemptPayload, $headers, $timeout);
       $ok = $result['error'] === '' && $result['status'] >= 200 && $result['status'] < 300;
 
       if ($ok) {
