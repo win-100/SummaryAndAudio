@@ -28,6 +28,7 @@ return [
     'pending_synthetic' => 'En attente de la réponse de Synthetic...',
     'receiving_answer' => 'Réception de la réponse...',
     'request_failed' => 'Échec de la requête',
+    'missing_config' => 'Configuration incomplète du fournisseur de résumé',
     'preparing_audio' => "Préparation de l'audio...",
     'audio_failed' => 'La lecture audio a échoué',
     // Nouveau écran de configuration

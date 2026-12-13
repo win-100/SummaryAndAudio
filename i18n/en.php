@@ -28,6 +28,7 @@ return [
     'pending_synthetic' => 'Pending answer from Synthetic...',
     'receiving_answer' => 'Receiving answer...',
     'request_failed' => 'Request Failed',
+    'missing_config' => 'Incomplete summary provider configuration',
     'preparing_audio' => 'Preparing audio...',
     'audio_failed' => 'Audio playback failed',
     // New configuration screen

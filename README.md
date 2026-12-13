@@ -48,6 +48,8 @@ Synthetic provides an OpenAI-compatible API.
 2. **API Key**: Your Synthetic API key.
 3. **Model**: One of the `syn:` aliases (`syn:large:text` — recommended, `syn:small:text`, `syn:large:vision`, `syn:small:vision`) or any other `hf:` identifier.
 
+Synthetic summaries use the standard (non-streaming) mode: the full answer arrives in one JSON response and is rendered at once, which avoids partial Markdown rendering.
+
 
 ### Audio playback
 Audio playback is fully independent from summaries and uses its own provider, model, key, and voice.
@@ -90,7 +92,26 @@ To listen, use the play button on the article (or on any paragraph) — it strea
 
 ## Development
 
-The extension is plain PHP and JavaScript, with no build step. Edit the files in `Tools/SummaryAndAudio/` (cloned from `git@github.com:win-100/SummaryAndAudio.git`), then deploy by `git pull` inside the extension directory on the server.
+The extension is plain PHP and JavaScript, with no build step. Edit the files in `Tools/SummaryAndAudio/` (cloned from `git@github.com:win-100/SummaryAndAudio.git`).
+
+### Deploying to the server
+
+FreshRSS runs as a YunoHost app, so work inside the app shell first:
+
+```bash
+sudo yunohost app shell freshrss
+```
+
+The extension directory is then `~/extensions/FreshExtension-SummaryAndAudio`:
+
+```bash
+cd ~/extensions/FreshExtension-SummaryAndAudio
+git fetch origin
+git checkout <branch>
+git pull
+```
+
+To deploy a branch under test, check it out with the commands above; switch back to `master` and `git pull` to roll back.
 
 ### Testing
 

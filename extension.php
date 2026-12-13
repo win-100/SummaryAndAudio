@@ -60,6 +60,7 @@ class SummaryAndAudioExtension extends Minz_Extension
       'data-audio-failed' => self::t('audio_failed'),
       'data-receiving-answer' => self::t('receiving_answer'),
       'data-request-failed' => self::t('request_failed'),
+      'data-missing-config' => self::t('missing_config'),
     ];
     $attr_str = '';
     foreach ($attrs as $name => $value) {

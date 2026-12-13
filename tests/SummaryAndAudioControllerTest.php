@@ -146,3 +146,48 @@ foreach ($headers as $line) {
     }
 }
 echo "Header regex matches HTTP/2 and HTTP/1.x responses\n";
+
+// --- Test 7 : payload Synthetic en mode standard ---
+$buildPayload = new ReflectionMethod(FreshExtension_SummaryAndAudio_Controller::class, 'buildSyntheticPayload');
+$buildPayload->setAccessible(true);
+$syntheticPayload = $buildPayload->invoke($controller, 'syn:large:text', 'prompt système', 'Contenu article');
+if (($syntheticPayload['stream'] ?? null) !== false) {
+    echo "Synthetic payload must disable streaming\n";
+    exit(1);
+}
+if (($syntheticPayload['messages'][0]['content'] ?? '') !== 'prompt système') {
+    echo "Synthetic payload must keep the system prompt\n";
+    exit(1);
+}
+if (strpos($syntheticPayload['messages'][1]['content'] ?? '', 'Contenu article') === false) {
+    echo "Synthetic payload must include the article content\n";
+    exit(1);
+}
+echo "Synthetic payload disables streaming and keeps prompt/content\n";
+
+// --- Test 8 : extraction du contenu d'une réponse Synthetic ---
+$extract = new ReflectionMethod(FreshExtension_SummaryAndAudio_Controller::class, 'extractSyntheticContent');
+$extract->setAccessible(true);
+
+$simple = ['choices' => [['message' => ['content' => "Résumé\n"]]]];
+if ($extract->invoke($controller, $simple) !== 'Résumé') {
+    echo "extractSyntheticContent should trim choices[0].message.content\n";
+    exit(1);
+}
+
+$parts = ['choices' => [['message' => ['content' => [
+    ['type' => 'text', 'text' => 'A'],
+    ['type' => 'text', 'text' => 'B'],
+]]]]];
+if ($extract->invoke($controller, $parts) !== 'AB') {
+    echo "extractSyntheticContent should join content parts\n";
+    exit(1);
+}
+
+foreach ([['choices' => []], [], null] as $invalid) {
+    if ($extract->invoke($controller, $invalid) !== '') {
+        echo "extractSyntheticContent should return an empty string for invalid payloads\n";
+        exit(1);
+    }
+}
+echo "extractSyntheticContent handles standard payloads and edge cases\n";

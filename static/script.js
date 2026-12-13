@@ -183,18 +183,60 @@ async function summarizeButtonClick(target) {
       body: data
     });
 
-    if (!response.ok) {
+    const contentType = (response.headers.get('Content-Type') || '').toLowerCase();
+    // Mode standard : réponse JSON complète (ex. Synthetic) au lieu d'un flux SSE.
+    const isJson = contentType.indexOf('application/json') !== -1;
+
+    if (!response.ok && !isJson) {
       throw new Error(t.requestFailed + ' (1)');
     }
 
     const provider = response.headers.get('X-Summary-Provider') || 'openai';
     const pendingText = provider === 'ollama' ? t.pendingOllama : provider === 'synthetic' ? t.pendingSynthetic : t.pendingOpenai;
     setOaiState(container, 1, pendingText, null);
+
+    if (isJson) {
+      await readSummaryJson(container, response, t);
+      return;
+    }
+
     await streamSummary(container, response, provider);
   } catch (error) {
     console.error(error);
     setOaiState(container, 2, t.requestFailed + ' (2)', null);
   }
+}
+
+// Réponse JSON complète (mode standard) : le résumé est affiché d'un bloc.
+async function readSummaryJson(container, response, t) {
+  let data;
+  try {
+    data = await response.json();
+  } catch (error) {
+    console.error(error);
+    setOaiState(container, 2, t.requestFailed + ' (5)', null);
+    return;
+  }
+
+  const payload = data && data.response ? data.response : null;
+  const errorMessage = payload && payload.error ? String(payload.error) : '';
+  if (errorMessage) {
+    setOaiState(
+      container,
+      2,
+      errorMessage === 'configuration' ? (t.missingConfig || errorMessage) : errorMessage,
+      null
+    );
+    return;
+  }
+
+  const text = payload && typeof payload.data === 'string' ? payload.data : '';
+  if (!text.trim()) {
+    setOaiState(container, 2, t.requestFailed + ' (5)', null);
+    return;
+  }
+
+  setOaiState(container, 0, 'finish', marked.parse(text));
 }
 
 async function streamSummary(container, response, provider) {

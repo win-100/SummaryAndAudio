@@ -72,6 +72,7 @@ class FreshExtension_SummaryAndAudio_Controller extends Minz_ActionController
     $markdownContent = $this->htmlToMarkdown($content);
 
     $oai_url = rtrim($oai_url, '/');
+    $synthetic_payload = null;
 
     if ($oai_provider === 'ollama') {
       $payload = json_encode([
@@ -86,20 +87,14 @@ class FreshExtension_SummaryAndAudio_Controller extends Minz_ActionController
       if (!preg_match('#/openai/v\d+/?$#', $oai_url)) {
         $oai_url .= '/openai/v1';
       }
+      // Mode standard (pas de streaming) : la réponse complète est renvoyée
+      // en une fois, puis affichée d'un bloc. Le flux SSE produisait des
+      // rendus markdown incohérents sur les réponses partielles.
       // "none" coupe le raisonnement des modèles thinking (évite les résumés
       // lents ou vides quand le thinking mange le budget max_tokens) ;
       // repli sur "low" si l'API rejette la valeur.
-      $payload = json_encode([
-        'model' => $oai_model,
-        'messages' => [
-          [ 'role' => 'system', 'content' => $oai_prompt ],
-          [ 'role' => 'user', 'content' => "input: \n" . $markdownContent ],
-        ],
-        'max_tokens' => 2048,
-        'temperature' => 1,
-        'stream' => true,
-        'reasoning_effort' => 'none',
-      ]);
+      $synthetic_payload = $this->buildSyntheticPayload($oai_model, $oai_prompt, $markdownContent);
+      $payload = json_encode($synthetic_payload);
       $summaryUrl = $oai_url . '/chat/completions';
     } else {
       if (!preg_match('/\/v\d+\/?$/', $oai_url)) {
@@ -127,6 +122,12 @@ class FreshExtension_SummaryAndAudio_Controller extends Minz_ActionController
     }
 
     header('X-Summary-Provider: ' . $oai_provider);
+
+    // Synthetic : requête standard, réponse JSON complète rendue d'un bloc.
+    if ($oai_provider === 'synthetic' && is_array($synthetic_payload)) {
+      $this->summarizeSynthetic($summaryUrl, $headers, $synthetic_payload);
+      return;
+    }
 
     $headersSent = false;
     $statusCode = 0;
@@ -189,18 +190,6 @@ class FreshExtension_SummaryAndAudio_Controller extends Minz_ActionController
 
     $ok = $sendRequest($payload);
 
-    // Repli Synthetic : si l'API refuse reasoning_effort "none", on retente avec "low".
-    if (
-      $oai_provider === 'synthetic' &&
-      !$ok && !$headersSent &&
-      ($statusCode === 400 || $statusCode === 422) &&
-      stripos($errorBody, 'reasoning_effort') !== false
-    ) {
-      $payloadData = json_decode($payload, true);
-      $payloadData['reasoning_effort'] = 'low';
-      $ok = $sendRequest(json_encode($payloadData));
-    }
-
     if (!$ok) {
       if (!$headersSent) {
         header('Content-Type: application/json', true, $statusCode ?: 500);
@@ -219,6 +208,131 @@ class FreshExtension_SummaryAndAudio_Controller extends Minz_ActionController
       ));
     }
     return;
+  }
+
+  // Construit le payload OpenAI-compatible du fournisseur Synthetic, en mode
+  // standard (stream désactivé).
+  private function buildSyntheticPayload($model, $prompt, $markdownContent)
+  {
+    return [
+      'model' => $model,
+      'messages' => [
+        [ 'role' => 'system', 'content' => $prompt ],
+        [ 'role' => 'user', 'content' => "input: \n" . $markdownContent ],
+      ],
+      'max_tokens' => 2048,
+      'temperature' => 1,
+      'stream' => false,
+      'reasoning_effort' => 'none',
+    ];
+  }
+
+  // Extrait le texte du résumé depuis une réponse chat/completions standard.
+  private function extractSyntheticContent($decoded)
+  {
+    if (!is_array($decoded)) {
+      return '';
+    }
+    $choices = $decoded['choices'] ?? null;
+    if (!is_array($choices) || !isset($choices[0]) || !is_array($choices[0])) {
+      return '';
+    }
+    $message = $choices[0]['message'] ?? null;
+    if (!is_array($message)) {
+      return '';
+    }
+    $content = $message['content'] ?? '';
+    if (is_array($content)) {
+      $parts = [];
+      foreach ($content as $part) {
+        if (is_string($part)) {
+          $parts[] = $part;
+        } elseif (is_array($part) && isset($part['text']) && is_string($part['text'])) {
+          $parts[] = $part['text'];
+        }
+      }
+      $content = implode('', $parts);
+    }
+    return is_string($content) ? trim($content) : '';
+  }
+
+  // Exécute une requête JSON bufferisée (sans streaming).
+  private function postJson($url, array $payload, array $headers)
+  {
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+      CURLOPT_POST => true,
+      CURLOPT_HTTPHEADER => $headers,
+      CURLOPT_POSTFIELDS => json_encode($payload),
+      CURLOPT_RETURNTRANSFER => true,
+      CURLOPT_CONNECTTIMEOUT => 15,
+      CURLOPT_TIMEOUT => 60,
+    ]);
+
+    $body = curl_exec($ch);
+    $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $error = $body === false ? curl_error($ch) : '';
+    curl_close($ch);
+
+    return [
+      'body' => $body === false ? '' : (string)$body,
+      'status' => $status,
+      'error' => $error,
+    ];
+  }
+
+  private function respondSummary($data, $error, $status)
+  {
+    header('Content-Type: application/json', true, $status);
+    header('Cache-Control: no-cache');
+    echo json_encode(array(
+      'response' => array(
+        'data' => (string)$data,
+        'error' => $error,
+      ),
+      'status' => $status,
+    ));
+  }
+
+  // Résumé Synthetic en mode standard : une requête, une réponse complète.
+  private function summarizeSynthetic($summaryUrl, array $headers, array $payload)
+  {
+    $attemptPayload = $payload;
+
+    for ($attempt = 0; $attempt < 2; $attempt++) {
+      $result = $this->postJson($summaryUrl, $attemptPayload, $headers);
+      $ok = $result['error'] === '' && $result['status'] >= 200 && $result['status'] < 300;
+
+      if ($ok) {
+        $content = $this->extractSyntheticContent(json_decode($result['body'], true));
+        if ($content === '') {
+          $this->respondSummary('', 'Empty summary response', 502);
+          return;
+        }
+        $this->respondSummary($content, null, 200);
+        return;
+      }
+
+      // Repli : si l'API refuse reasoning_effort "none", on retente avec "low".
+      if (
+        $attempt === 0 &&
+        in_array($result['status'], [400, 422], true) &&
+        stripos($result['body'], 'reasoning_effort') !== false
+      ) {
+        $attemptPayload['reasoning_effort'] = 'low';
+        continue;
+      }
+
+      $msg = 'Summary request failed';
+      $decoded = json_decode($result['body'], true);
+      if (is_array($decoded) && isset($decoded['error']['message'])) {
+        $msg = $decoded['error']['message'];
+      } elseif ($result['error'] !== '') {
+        $msg = $result['error'];
+      }
+      $this->respondSummary('', $msg, $result['status'] ?: 500);
+      return;
+    }
   }
 
   public function speakAction()
