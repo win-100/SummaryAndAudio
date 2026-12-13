@@ -99,10 +99,10 @@ class SummaryAndAudioExtension extends Minz_Extension
     return self::$i18n[$key] ?? $key;
   }
 
-  // Liste des modèles Synthetic (id => libellé), récupérée depuis l'API
-  // OpenAI-compatible et mise en cache 24 h. Repli sur une liste statique
-  // si l'API est injoignable : la page de configuration reste fonctionnelle.
-  public static function syntheticModels(string $url = '', string $key = ''): array
+  // Catalogue des modèles Synthetic (id => libellé + efforts de raisonnement),
+  // récupéré depuis l'API et mis en cache 24 h. Repli sur une liste statique
+  // si l'API est injoignable : la configuration reste fonctionnelle.
+  private static function syntheticModelsCatalog(string $url, string $key, string $requiredModel = ''): array
   {
     $endpoint = rtrim($url !== '' ? $url : 'https://api.synthetic.new/openai/v1', '/');
     if (!preg_match('#/openai/v\d+/?$#', $endpoint)) {
@@ -111,30 +111,85 @@ class SummaryAndAudioExtension extends Minz_Extension
     $endpoint .= '/models';
 
     $cacheFile = sys_get_temp_dir() . '/sai-synthetic-models-' . md5($endpoint) . '.json';
-    $cached = null;
-    if (is_file($cacheFile)) {
-      $raw = @file_get_contents($cacheFile);
-      if ($raw !== false) {
-        $decoded = json_decode($raw, true);
-        if (is_array($decoded) && isset($decoded['models']) && is_array($decoded['models'])) {
-          $cached = $decoded;
-          if (($decoded['expires'] ?? 0) > time()) {
-            return $decoded['models'];
-          }
-        }
+    $cached = self::readSyntheticModelsCache($cacheFile);
+
+    if ($cached !== null) {
+      // Cache frais et modèle présent : on évite l'appel réseau. Un modèle
+      // inconnu force un rafraîchissement, pour récupérer les nouveautés.
+      $isFresh = ($cached['expires'] ?? 0) > time();
+      $hasModel = $requiredModel === '' || (
+        isset($cached['models'][$requiredModel]['efforts'])
+        && is_array($cached['models'][$requiredModel]['efforts'])
+      );
+      if ($isFresh && $hasModel) {
+        return $cached['models'];
       }
     }
 
-    $models = self::fetchSyntheticModels($endpoint, $key);
-    if ($models === null) {
+    $catalog = self::fetchSyntheticModels($endpoint, $key);
+    if ($catalog === null) {
       return $cached['models'] ?? self::syntheticModelsFallback();
     }
 
     @file_put_contents($cacheFile, json_encode([
       'expires' => time() + 86400,
-      'models' => $models,
+      'models' => $catalog,
     ]));
-    return $models;
+    return $catalog;
+  }
+
+  private static function readSyntheticModelsCache(string $cacheFile): ?array
+  {
+    if (!is_file($cacheFile)) {
+      return null;
+    }
+    $raw = @file_get_contents($cacheFile);
+    if ($raw === false) {
+      return null;
+    }
+    $decoded = json_decode($raw, true);
+    if (!is_array($decoded) || !isset($decoded['models']) || !is_array($decoded['models'])) {
+      return null;
+    }
+    return $decoded;
+  }
+
+  // Libellés pour la liste déroulante de configuration (id => libellé).
+  public static function syntheticModels(string $url = '', string $key = ''): array
+  {
+    $labels = [];
+    foreach (self::syntheticModelsCatalog($url, $key) as $id => $meta) {
+      $labels[$id] = is_array($meta) ? (string)($meta['label'] ?? $id) : (string)$meta;
+    }
+    return $labels;
+  }
+
+  // Effort de raisonnement le plus bas annoncé par l'API pour ce modèle
+  // ("none" ou "low" en priorité), null si le modèle est inconnu.
+  public static function syntheticReasoningEffort(string $url, string $key, string $modelId): ?string
+  {
+    if ($modelId === '') {
+      return null;
+    }
+    $catalog = self::syntheticModelsCatalog($url, $key, $modelId);
+    $efforts = $catalog[$modelId]['efforts'] ?? [];
+    return is_array($efforts) ? self::lowestReasoningEffort($efforts) : null;
+  }
+
+  public static function lowestReasoningEffort(array $efforts): ?string
+  {
+    $efforts = array_values(array_filter($efforts, function ($effort) {
+      return is_string($effort) && $effort !== '';
+    }));
+    if ($efforts === []) {
+      return null;
+    }
+    foreach (['none', 'low'] as $preferred) {
+      if (in_array($preferred, $efforts, true)) {
+        return $preferred;
+      }
+    }
+    return $efforts[0];
   }
 
   private static function fetchSyntheticModels(string $endpoint, string $key): ?array
@@ -174,7 +229,13 @@ class SummaryAndAudioExtension extends Minz_Extension
         continue;
       }
       $id = (string)$item['id'];
-      $models[$id] = self::syntheticModelLabel($id, $item);
+      $efforts = $item['reasoning_parameters']['efforts'] ?? [];
+      $models[$id] = [
+        'label' => self::syntheticModelLabel($id, $item),
+        'efforts' => is_array($efforts)
+          ? array_values(array_map('strval', array_filter($efforts, 'is_string')))
+          : [],
+      ];
     }
 
     return $models !== [] ? $models : null;
@@ -198,20 +259,20 @@ class SummaryAndAudioExtension extends Minz_Extension
   private static function syntheticModelsFallback(): array
   {
     return [
-      'syn:large:text' => 'syn:large:text — DeepSeek V4.1 Flash',
-      'syn:small:text' => 'syn:small:text — GLM 4.7 Flash',
-      'syn:large:vision' => 'syn:large:vision — Kimi K3.1 Pro',
-      'syn:small:vision' => 'syn:small:vision — Inkling 2 Mini',
-      'infinite:small:vision' => 'infinite:small:vision — DeepSeek V4.1 Flash',
-      'hf:openai/gpt-oss-120b' => 'GPT-OSS 120B — hf:openai/gpt-oss-120b',
-      'hf:Amazon-FMR/Ergo' => 'Amazon Ergo — hf:Amazon-FMR/Ergo',
-      'hf:zai-org/GLM-5.3' => 'GLM 5.3 — hf:zai-org/GLM-5.3',
-      'hf:zai-org/GLM-5.3-Flash' => 'GLM 5.3 Flash — hf:zai-org/GLM-5.3-Flash',
-      'hf:deepseek-ai/DeepSeek-V4.1-Flash-1017' => 'DeepSeek V4.1 Flash 10/17 — hf:deepseek-ai/DeepSeek-V4.1-Flash-1017',
-      'hf:moonshotai/Kimi-K3.1-Pro' => 'Kimi K3.1 Pro — hf:moonshotai/Kimi-K3.1-Pro',
-      'hf:Qwen/Qwen3.8-27B' => 'Qwen 3.8 27B — hf:Qwen/Qwen3.8-27B',
-      'hf:thinkingmachines/Inkling-2-Mini' => 'Inkling 2 Mini — hf:thinkingmachines/Inkling-2-Mini',
-      'hf:zai-org/GLM-4.7-Flash' => 'GLM 4.7 Flash — hf:zai-org/GLM-4.7-Flash',
+      'syn:large:text' => ['label' => 'syn:large:text — DeepSeek V4.1 Flash', 'efforts' => ['none', 'low', 'high', 'xhigh', 'max']],
+      'syn:small:text' => ['label' => 'syn:small:text — GLM 4.7 Flash', 'efforts' => ['none', 'low', 'medium', 'high']],
+      'syn:large:vision' => ['label' => 'syn:large:vision — Kimi K3.1 Pro', 'efforts' => ['low', 'high', 'max']],
+      'syn:small:vision' => ['label' => 'syn:small:vision — Inkling 2 Mini', 'efforts' => ['low', 'medium', 'xhigh']],
+      'infinite:small:vision' => ['label' => 'infinite:small:vision — DeepSeek V4.1 Flash', 'efforts' => ['none', 'low', 'high', 'xhigh', 'max']],
+      'hf:openai/gpt-oss-120b' => ['label' => 'GPT-OSS 120B — hf:openai/gpt-oss-120b', 'efforts' => ['none', 'low', 'medium', 'high']],
+      'hf:Amazon-FMR/Ergo' => ['label' => 'Amazon Ergo — hf:Amazon-FMR/Ergo', 'efforts' => ['low', 'medium', 'high', 'xhigh', 'max']],
+      'hf:zai-org/GLM-5.3' => ['label' => 'GLM 5.3 — hf:zai-org/GLM-5.3', 'efforts' => ['low', 'high', 'max']],
+      'hf:zai-org/GLM-5.3-Flash' => ['label' => 'GLM 5.3 Flash — hf:zai-org/GLM-5.3-Flash', 'efforts' => ['low', 'high', 'max']],
+      'hf:deepseek-ai/DeepSeek-V4.1-Flash-1017' => ['label' => 'DeepSeek V4.1 Flash 10/17 — hf:deepseek-ai/DeepSeek-V4.1-Flash-1017', 'efforts' => ['none', 'low', 'high', 'xhigh', 'max']],
+      'hf:moonshotai/Kimi-K3.1-Pro' => ['label' => 'Kimi K3.1 Pro — hf:moonshotai/Kimi-K3.1-Pro', 'efforts' => ['low', 'high', 'max']],
+      'hf:Qwen/Qwen3.8-27B' => ['label' => 'Qwen 3.8 27B — hf:Qwen/Qwen3.8-27B', 'efforts' => ['low', 'medium', 'xhigh']],
+      'hf:thinkingmachines/Inkling-2-Mini' => ['label' => 'Inkling 2 Mini — hf:thinkingmachines/Inkling-2-Mini', 'efforts' => ['low', 'medium', 'xhigh']],
+      'hf:zai-org/GLM-4.7-Flash' => ['label' => 'GLM 4.7 Flash — hf:zai-org/GLM-4.7-Flash', 'efforts' => ['none', 'low', 'medium', 'high']],
     ];
   }
 

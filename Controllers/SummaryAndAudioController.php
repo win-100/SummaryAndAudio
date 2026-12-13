@@ -84,20 +84,21 @@ class FreshExtension_SummaryAndAudio_Controller extends Minz_ActionController
       $summaryUrl = rtrim($oai_url, '/') . '/api/generate';
     } elseif ($oai_provider === 'synthetic') {
       // URL de base de Synthetic : OpenAI-compatible, inclut /openai/v1
+      $synthetic_base_url = $oai_url;
       if (!preg_match('#/openai/v\d+/?$#', $oai_url)) {
         $oai_url .= '/openai/v1';
       }
       // Mode standard (pas de streaming) : la réponse complète est renvoyée
       // en une fois, puis affichée d'un bloc. Le flux SSE produisait des
       // rendus markdown incohérents sur les réponses partielles.
-      // "none" coupe le raisonnement des modèles thinking (évite les résumés
-      // lents ou vides quand le thinking mange le budget max_tokens) ;
-      // repli sur "low" si l'API rejette la valeur.
+      // reasoning_effort est calé sur les capacités du modèle ("none" ou
+      // "low" en priorité) ; un repli "low" reste en place si l'API refuse.
       $synthetic_payload = $this->buildSyntheticPayload(
         $oai_model,
         $oai_prompt,
         $markdownContent,
-        $this->syntheticTemperature()
+        $this->syntheticTemperature(),
+        SummaryAndAudioExtension::syntheticReasoningEffort($synthetic_base_url, (string)$oai_key, (string)$oai_model)
       );
       $payload = json_encode($synthetic_payload);
       $summaryUrl = $oai_url . '/chat/completions';
@@ -218,9 +219,9 @@ class FreshExtension_SummaryAndAudio_Controller extends Minz_ActionController
 
   // Construit le payload OpenAI-compatible du fournisseur Synthetic, en mode
   // standard (stream désactivé).
-  private function buildSyntheticPayload($model, $prompt, $markdownContent, $temperature = 0.3)
+  private function buildSyntheticPayload($model, $prompt, $markdownContent, $temperature = 0.3, $reasoningEffort = 'none')
   {
-    return [
+    $payload = [
       'model' => $model,
       'messages' => [
         [ 'role' => 'system', 'content' => $prompt ],
@@ -229,8 +230,12 @@ class FreshExtension_SummaryAndAudio_Controller extends Minz_ActionController
       'max_tokens' => 2048,
       'temperature' => $temperature,
       'stream' => false,
-      'reasoning_effort' => 'none',
     ];
+    // Omis quand le modèle est inconnu : on laisse la valeur par défaut de l'API.
+    if (is_string($reasoningEffort) && $reasoningEffort !== '') {
+      $payload['reasoning_effort'] = $reasoningEffort;
+    }
+    return $payload;
   }
 
   // Température configurée pour Synthetic (0 à 2, 0.3 par défaut).

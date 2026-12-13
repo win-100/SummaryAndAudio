@@ -49,7 +49,7 @@ Synthetic provides an OpenAI-compatible API.
 3. **Model**: The dropdown lists every model returned by Synthetic's `/openai/v1/models` endpoint (aliases `syn:` / `infinite:` and explicit `hf:` models), refreshed at most once a day. Pick "Other" to enter an id missing from the list.
 4. **Temperature**: `0` to `2`, default `0.3`. Low values keep summaries factual and avoid invented words; raise it only if summaries feel too flat.
 
-Synthetic summaries use the standard (non-streaming) mode: the full answer arrives in one JSON response and is rendered at once, which avoids partial Markdown rendering. The short summary allows 60 s and the longer one (`+`) 120 s.
+Synthetic summaries use the standard (non-streaming) mode: the full answer arrives in one JSON response and is rendered at once, which avoids partial Markdown rendering. The short summary allows 60 s and the longer one (`+`) 120 s. The reasoning effort is picked automatically from the model capabilities returned by the API: the lowest level (`none` when supported, otherwise `low`).
 
 
 ### Audio playback
@@ -141,7 +141,7 @@ This project is licensed under the MIT License. See the [LICENSE](LICENSE) file 
 - Version: 0.2.0 (2026-12)
   > **Separate providers & Runware**: Summary and audio playback are now fully independent. New "Audio playback" section with a separate provider selector: OpenAI TTS or Runware (HeyGen Voice) with autocomplete fields for public voices and AIR IDs. Each provider keeps its own key, model and voice, so switching never loses the other configuration. The old shared `oai_tts_*` keys are kept as fallback for backward compatibility.
 - Version: 0.3.0 (2026-12)
-  > **Synthetic**: summaries now use the standard (non-streaming) mode, a temperature slider (default 0.3) and a model dropdown filled from Synthetic's `/openai/v1/models` endpoint (cached 24 h, static fallback).
+  > **Synthetic**: summaries now use the standard (non-streaming) mode, a temperature slider (default 0.3), a model dropdown filled from Synthetic's `/openai/v1/models` endpoint (cached 24 h, static fallback), and a reasoning effort set automatically to the lowest level each model supports.
 
 ---
 For any questions or support, please open an issue on this repository.

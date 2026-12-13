@@ -237,3 +237,35 @@ if (array_key_exists('__custom__', $fallbackModels)) {
     exit(1);
 }
 echo "syntheticModelsFallback exposes the known model ids\n";
+
+// --- Test 11 : effort de raisonnement le plus bas ---
+if (SummaryAndAudioExtension::lowestReasoningEffort(['none', 'low', 'high']) !== 'none') {
+    echo "lowestReasoningEffort should prefer none\n";
+    exit(1);
+}
+if (SummaryAndAudioExtension::lowestReasoningEffort(['low', 'high', 'max']) !== 'low') {
+    echo "lowestReasoningEffort should fall back to low\n";
+    exit(1);
+}
+if (SummaryAndAudioExtension::lowestReasoningEffort(['medium', 'xhigh']) !== 'medium') {
+    echo "lowestReasoningEffort should return the first declared effort\n";
+    exit(1);
+}
+if (SummaryAndAudioExtension::lowestReasoningEffort([]) !== null) {
+    echo "lowestReasoningEffort should return null without efforts\n";
+    exit(1);
+}
+echo "lowestReasoningEffort picks none, then low, then the first declared\n";
+
+// --- Test 12 : reasoning_effort dans le payload Synthetic ---
+$effortPayload = $buildPayload->invoke($controller, 'syn:large:text', 'prompt', 'contenu', 0.3, 'low');
+if (($effortPayload['reasoning_effort'] ?? null) !== 'low') {
+    echo "Synthetic payload should use the computed reasoning effort\n";
+    exit(1);
+}
+$noEffortPayload = $buildPayload->invoke($controller, 'unknown:model', 'prompt', 'contenu', 0.3, null);
+if (array_key_exists('reasoning_effort', $noEffortPayload)) {
+    echo "Synthetic payload should omit reasoning_effort for unknown models\n";
+    exit(1);
+}
+echo "Synthetic payload applies the model reasoning effort\n";
